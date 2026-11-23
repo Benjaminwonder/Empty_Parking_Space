@@ -1,4 +1,5 @@
 // box: T6 · lane: DK · read BRIDGES.md before editing
+package parkfind;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -60,7 +61,9 @@ public class WebPage {
         // lot_id -> who may park there (campus.json "permits"); the page uses it only when permits are switched on
         Map<String, List<String>> lotPermits = new LinkedHashMap<>();
     }
-
+    static final java.util.Set<String> PASS_UP =
+            java.util.Set.of("authorization", "content-type", "accept", "x-driver");
+    
     public static void main(String[] args) throws Exception {
 
         // campus.json: the nine lots everyone reads (BD-1). Edited by BD at the lead's request, 2026-10-12.
@@ -129,26 +132,35 @@ public class WebPage {
             String query = exchange.getRequestURI().getRawQuery();
             HttpRequest.Builder ask = HttpRequest.newBuilder(URI.create(target + path + (query == null ? "" : "?" + query)))
                     .timeout(Duration.ofSeconds(15));
-            if ("POST".equals(exchange.getRequestMethod())) {
-                ask.POST(HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody().readAllBytes()));
-            } else {
-                ask.GET();
+            String method = exchange.getRequestMethod();
+            byte[] sent = exchange.getRequestBody().readAllBytes();
+            ask.method(method, sent.length == 0
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofByteArray(sent));
+            for (Map.Entry<String, List<String>> hd : exchange.getRequestHeaders().entrySet()) {
+                if (PASS_UP.contains(hd.getKey().toLowerCase())) {
+                    for (String v : hd.getValue()) {
+                        ask.header(hd.getKey(), v);
+                    }
+                }
             }
             byte[] body;
             int code;
             String type;
+            String cache = "no-store";
             try {
                 HttpResponse<byte[]> answer = client.send(ask.build(), HttpResponse.BodyHandlers.ofByteArray());
                 body = answer.body();
                 code = answer.statusCode();
                 type = answer.headers().firstValue("Content-Type").orElse("application/json");
+                cache = answer.headers().firstValue("Cache-Control").orElse("no-store");
             } catch (IOException | InterruptedException e) {
                 body = "{\"code\": \"no_server\", \"message\": \"The data server is not answering.\"}".getBytes(StandardCharsets.UTF_8);
                 code = 502;
                 type = "application/json";
             }
             exchange.getResponseHeaders().set("Content-Type", type);
-            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.getResponseHeaders().set("Cache-Control", cache);
             exchange.sendResponseHeaders(code, body.length == 0 ? -1 : body.length);
             if (body.length > 0) {
                 exchange.getResponseBody().write(body);
@@ -356,7 +368,9 @@ public class WebPage {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>ParkFind</title>
+<title>ParkFind &middot; Campus parking</title>
+<meta name="theme-color" content="#14532d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314532d'/%3E%3Ctext x='16' y='23' font-size='20' font-weight='700' text-anchor='middle' fill='white' font-family='Arial'%3EP%3C/text%3E%3C/svg%3E">
 
 <style>
 
@@ -1386,24 +1400,1111 @@ body.show-buildings .bpin { display: inline; }
     .foot-actions .btn { flex: 1 1 30%; }
     .cu-ctrl button { width: 34px; height: 34px; }
 }
+""";
+
+        String partCss = """
+/* =====================================================================
+   Design layer (DK, T6). One look for the whole page. Everything above
+   still works; this block comes last so it wins, and it only changes how
+   things look, never what they do. Colors live in the variables here.
+   ===================================================================== */
+
+:root {
+    --brand: #14532d;
+    --brand-2: #1b6b3a;
+    --ink: #101828;
+    --ink-2: #475467;
+    --ink-3: #667085;
+    --line: #bcc3cd;
+    --line-2: #d5dae1;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --blue: #1a73e8;
+    --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.10);
+    --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
+    --shadow-lg: 0 24px 64px rgba(16, 24, 40, 0.30);
+}
+
+body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.45;
+}
+
+:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+
+/* ---------- header ---------- */
+
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-bottom: 2px solid #98a2b3;
+    padding: 12px 24px 12px 24px;
+}
+
+.top-row {
+    gap: 18px;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    white-space: nowrap;
+}
+
+.logo-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #23804a, var(--brand));
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 800;
+    box-shadow: 0 1px 3px rgba(20, 83, 45, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.logo small {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--ink-3);
+    margin-top: -2px;
+}
+
+.search-wrap {
+    position: relative;
+    flex: 1;
+    max-width: 520px;
+}
+
+.search-wrap svg {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    color: var(--ink-3);
+    pointer-events: none;
+}
+
+.search-wrap .search {
+    width: 100%;
+    max-width: none;
+    height: 42px;
+    padding: 0 14px 0 40px;
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    background: #f9fafb;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.search-wrap .search::placeholder {
+    color: #98a2b3;
+}
+
+.search-wrap .search:focus {
+    outline: none;
+    background: #ffffff;
+    border-color: var(--brand-2);
+    box-shadow: 0 0 0 4px rgba(27, 107, 58, 0.14);
+}
+
+.updated {
+    padding: 7px 14px 7px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+/* ---------- account (sign in) ---------- */
+
+.acct {
+    position: relative;
+    flex: none;
+}
+
+.acct-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    background: #ffffff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.acct-btn:hover {
+    background: #f9fafb;
+    border-color: #667085;
+}
+
+.acct-btn svg {
+    width: 16px;
+    height: 16px;
+    color: var(--ink-2);
+}
+
+.acct-btn.in {
+    padding: 0 10px 0 6px;
+}
+
+.avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.acct-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: 270px;
+    background: #ffffff;
+    border: 2px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-md);
+    padding: 8px;
+    z-index: 60;
+}
+
+.acct-menu.hidden {
+    display: none;
+}
+
+.acct-who {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 8px 10px 8px;
+    border-bottom: 2px solid var(--line-2);
+    margin-bottom: 6px;
+}
+
+.acct-who .avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+    flex: none;
+}
+
+.acct-name {
+    font-weight: 600;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.acct-mail {
+    font-size: 12px;
+    color: var(--ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.acct-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 8px;
+    font-size: 13px;
+    color: var(--ink-2);
+}
+
+.acct-row b {
+    color: var(--ink);
+    font-weight: 600;
+    text-align: right;
+}
+
+.acct-item {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 9px 8px;
+    border: none;
+    border-top: 2px solid var(--line-2);
+    background: transparent;
+    border-radius: 0 0 8px 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: #b42318;
+    text-align: left;
+    cursor: pointer;
+}
+
+.acct-item:hover {
+    background: #fef3f2;
+}
+
+/* ---------- filter chips ---------- */
+
+.chips {
+    margin-top: 12px;
+    gap: 8px;
+}
+
+.chip {
+    padding: 7px 14px;
+    background: #ffffff;
+    border: 2px solid var(--line);
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    box-shadow: var(--shadow-sm);
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.chip:hover {
+    border-color: var(--chip, var(--brand-2));
+    color: var(--ink);
+}
+
+.chip.on {
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.25);
+}
+
+.chip-divider {
+    background: var(--line);
+}
+
+/* ---------- map + columns ---------- */
+
+.layout {
+    padding: 20px 24px 28px 24px;
+    gap: 20px;
+}
+
+.map-box {
+    border: 2px solid #98a2b3;
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.map-scroll {
+    height: calc(100vh - 176px);
+}
+
+.side-col {
+    gap: 16px;
+    max-height: max(460px, calc(100vh - 176px));
+    padding-right: 2px;
+}
+
+.zbtn {
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    color: var(--ink-2);
+    box-shadow: var(--shadow-md);
+    font-weight: 600;
+}
+
+.zbtn:hover {
+    background: #f9fafb;
+    color: var(--ink);
+}
+
+.map-legend,
+.closeup,
+.bkey {
+    border: 2px solid var(--line);
+    box-shadow: var(--shadow-md);
+}
+
+/* ---------- cards (right column) ---------- */
+
+.side,
+.bkey {
+    background: var(--card);
+    border: 2px solid #aab2bd;
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.side {
+    padding: 20px;
+}
+
+.side.me-card {
+    padding: 0;
+}
+
+#bkey {
+    box-shadow: var(--shadow-sm);
+}
+
+.side h2,
+#lotList h2 {
+    margin: 0 0 4px 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+}
+
+.side .sub {
+    color: var(--ink-3);
+    font-size: 13px;
+    line-height: 1.5;
+    margin-bottom: 14px;
+}
+
+.status-note {
+    background: #f9fafb;
+    border: 2px solid var(--line);
+    border-left: 5px solid var(--brand-2);
+    border-radius: 10px;
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 1.55;
+    padding: 11px 14px;
+}
+
+.total {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+ol.steps {
+    list-style: none;
+    padding: 0;
+    counter-reset: step;
+}
+
+ol.steps li {
+    counter-increment: step;
+    position: relative;
+    padding: 2px 0 10px 34px;
+    color: var(--ink-2);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+ol.steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #e8f0fe;
+    color: #1a56c4;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.badge {
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 3px 10px;
+}
+
+.lot-row {
+    padding: 10px 8px;
+    border-bottom: 2px solid var(--line-2);
+    border-radius: 8px;
+    transition: background 0.12s;
+}
+
+.lot-row:hover {
+    background: #f9fafb;
+}
+
+.lot-row .lr-bar {
+    height: 6px;
+    border-radius: 3px;
+}
+
+.lot-row .lr-bar span {
+    height: 6px;
+}
+
+.key-row {
+    border-radius: 8px;
+}
+
+/* ---------- buttons ---------- */
+
+.btn {
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    background: #ffffff;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 9px 15px;
+    box-shadow: var(--shadow-sm);
+    transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.btn:not(.primary):not(.go):not(.danger):not(.way):not(.quiet):hover {
+    background: #f9fafb;
+    border-color: #667085;
+}
+
+.btn.primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+    padding: 10px 20px;
+    box-shadow: 0 1px 2px rgba(26, 115, 232, 0.35);
+}
+
+.btn.primary:hover:not(:disabled) {
+    background: #1665cc;
+    border-color: #1665cc;
+}
+
+.btn.go {
+    box-shadow: 0 1px 2px rgba(27, 138, 58, 0.35);
+}
+
+/* ---------- the lot window ---------- */
+
+.win-back {
+    background: rgba(16, 24, 40, 0.48);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+
+.win {
+    border-radius: 20px;
+    box-shadow: var(--shadow-lg);
+}
+
+.win-head {
+    padding: 18px 24px 14px 24px;
+    border-bottom: 2px solid var(--line);
+}
+
+.win-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+}
+
+.win-sub {
+    color: var(--ink-3);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.win-x {
+    background: #f2f4f7;
+    color: var(--ink-2);
+    transition: background 0.15s;
+}
+
+.win-x:hover {
+    background: #e4e7ec;
+}
+
+.win-body {
+    padding: 18px 24px;
+    gap: 16px;
+    background: #f9fafb;
+}
+
+.lot-card {
+    background: #ffffff;
+    border: 2px solid #aab2bd;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.lot-card.best {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.12);
+}
+
+.lot-name {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.rank {
+    border-radius: 999px;
+}
+
+.spot {
+    border-radius: 999px;
+    border-color: var(--line);
+    font-family: inherit;
+    transition: border-color 0.12s, background 0.12s;
+}
+
+.spot:hover {
+    border-color: #475467;
+}
+
+.win-foot {
+    padding: 14px 24px;
+    border-top: 2px solid var(--line);
+}
+
+.toast {
+    border-radius: 14px;
+    box-shadow: var(--shadow-lg);
+}
+
+/* ---------- sign-in dialog ---------- */
+
+.auth-back {
+    position: fixed;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    background: rgba(16, 24, 40, 0.52);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    overflow-y: auto;
+}
+
+.auth-back.hidden {
+    display: none;
+}
+
+.auth {
+    position: relative;
+    width: min(420px, 100%);
+    background: #ffffff;
+    border-radius: 20px;
+    box-shadow: var(--shadow-lg);
+    padding: 30px 28px 24px 28px;
+    animation: pop 0.22s ease;
+}
+
+.auth-x {
+    position: absolute;
+    right: 14px;
+    top: 14px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 50%;
+    background: #f2f4f7;
+    color: var(--ink-2);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.auth-x:hover {
+    background: #e4e7ec;
+}
+
+.auth-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.auth h2 {
+    margin: 0 0 4px 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.auth .auth-sub {
+    margin: 0 0 20px 0;
+    color: var(--ink-3);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.field {
+    margin-bottom: 14px;
+}
+
+.field label,
+.field .lab {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #344054;
+}
+
+.field .box {
+    position: relative;
+}
+
+.field input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border: 2px solid #98a2b3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.field input:focus {
+    outline: none;
+    border-color: var(--brand-2);
+    box-shadow: 0 0 0 4px rgba(27, 107, 58, 0.14);
+}
+
+.field.bad input {
+    border-color: #d92d20;
+}
+
+.field.bad input:focus {
+    box-shadow: 0 0 0 4px rgba(217, 45, 32, 0.14);
+}
+
+.field-err {
+    min-height: 16px;
+    margin-top: 4px;
+    font-size: 12px;
+    color: #b42318;
+}
+
+.show-pw {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.show-pw:hover {
+    background: #f2f4f7;
+}
+
+.seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.seg button {
+    padding: 10px 8px;
+    border: 2px solid #98a2b3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+}
+
+.seg button:hover {
+    border-color: #475467;
+}
+
+.seg button.on {
+    border-color: var(--brand-2);
+    background: #ecfdf3;
+    color: var(--brand);
+    box-shadow: 0 0 0 3px rgba(27, 107, 58, 0.12);
+}
+
+.auth-go {
+    width: 100%;
+    height: 46px;
+    margin-top: 6px;
+    border: none;
+    border-radius: 12px;
+    background: var(--brand);
+    color: #ffffff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(20, 83, 45, 0.4);
+    transition: background 0.15s;
+}
+
+.auth-go:hover {
+    background: #0f4424;
+}
+
+.auth-alt {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 11px 0;
+    border: none;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 10px;
+}
+
+.auth-alt:hover {
+    background: #f2f4f7;
+}
+
+.auth-note {
+    margin: 14px 0 0 0;
+    padding-top: 14px;
+    border-top: 2px solid var(--line-2);
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 900px) {
+    .topbar {
+        position: static;
+        padding: 10px 12px 10px 12px;
+    }
+
+    .top-row {
+        gap: 10px;
+    }
+
+    .logo {
+        order: 1;
+    }
+
+    .logo small {
+        display: none;
+    }
+
+    .acct {
+        order: 2;
+        margin-left: auto;
+    }
+
+    .search-wrap {
+        order: 3;
+        flex-basis: 100%;
+        max-width: none;
+    }
+
+    .search-wrap .search {
+        font-size: 16px;
+    }
+
+    .updated {
+        order: 4;
+        margin-left: 0;
+        font-size: 12px;
+        padding: 5px 10px 5px 9px;
+    }
+
+    .acct-name,
+    .acct-chev {
+        display: none;
+    }
+
+    .acct-btn.in {
+        padding: 0 6px;
+    }
+
+    .layout {
+        padding: 12px;
+    }
+
+    .auth {
+        padding: 26px 20px 20px 20px;
+    }
+}
+
+/* ---------- desktop: the map is the whole screen, everything else floats on it as bubbles ---------- */
+
+@media (min-width: 901px) {
+
+    body {
+        overflow: hidden;
+    }
+
+    /* the map fills the screen; the page no longer scrolls */
+    .layout {
+        position: fixed;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        display: block;
+        padding: 0;
+        gap: 0;
+    }
+
+    .map-box {
+        position: absolute;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .map-scroll {
+        height: 100%;
+        min-height: 0;
+        scrollbar-width: none;
+    }
+
+    .map-scroll::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* the header is no longer a bar: just bubbles over the map */
+    .topbar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        right: 0;
+        z-index: 15;
+        padding: 14px 16px 0 16px;
+        background: transparent;
+        border-bottom: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        pointer-events: none;
+    }
+
+    .top-row {
+        position: relative;
+        height: 46px;
+        gap: 12px;
+    }
+
+    .logo,
+    .updated,
+    .acct {
+        pointer-events: auto;
+    }
+
+    .logo {
+        background: #ffffff;
+        border: 2px solid var(--line);
+        border-radius: 999px;
+        padding: 5px 18px 5px 6px;
+        box-shadow: var(--shadow-md);
+    }
+
+    .updated {
+        margin-left: auto;
+        height: 46px;
+        display: flex;
+        align-items: center;
+        border-width: 2px;
+        box-shadow: var(--shadow-md);
+    }
+
+    .acct-btn {
+        height: 46px;
+        border-radius: 999px;
+        padding: 0 18px;
+        box-shadow: var(--shadow-md);
+    }
+
+    .acct-btn.in {
+        padding: 0 12px 0 6px;
+    }
+
+    /* search: a bubble, centered over the part of the map the right column leaves free */
+    .search-wrap {
+        position: absolute;
+        left: calc((100% - 392px) / 2);
+        top: 0;
+        width: min(520px, calc(100% - 392px - 420px));
+        margin-left: calc(min(520px, calc(100% - 392px - 420px)) / -2);
+        max-width: none;
+        pointer-events: auto;
+    }
+
+    .search-wrap .search {
+        height: 46px;
+        padding: 0 18px 0 46px;
+        border: 2px solid #98a2b3;
+        border-radius: 999px;
+        background: #ffffff;
+        box-shadow: var(--shadow-md);
+    }
+
+    .search-wrap svg {
+        left: 18px;
+    }
+
+    /* the filter buttons: bubbles with an icon and a name, under the search */
+    .topbar .chips {
+        position: absolute;
+        left: calc((100% - 392px) / 2);
+        top: 70px;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: calc(100% - 440px);
+        margin: 0;
+        justify-content: center;
+        pointer-events: none;
+    }
+
+    .topbar .chips .chip {
+        pointer-events: auto;
+        padding: 9px 16px;
+        background: #ffffff;
+        border: 2px solid var(--line);
+        box-shadow: var(--shadow-md);
+    }
+
+    .topbar .chips .chip.on {
+        border-color: var(--chip, var(--brand));
+        background: var(--chip, var(--brand));
+    }
+
+    .topbar .chips .chip-divider {
+        display: none;
+    }
+
+    /* the right column stays as it is, floating on the map's right edge */
+    .side-col {
+        position: absolute;
+        right: 16px;
+        top: 74px;
+        bottom: 16px;
+        width: 360px;
+        max-height: none;
+        z-index: 6;
+        padding: 0 2px 0 0;
+        scrollbar-width: thin;
+    }
+
+    body.show-buildings .side-col {
+        width: 560px;
+    }
+
+    /* map tools sit to the left of the column */
+    .zoom {
+        right: 392px;
+        bottom: 20px;
+    }
+
+    .closeup {
+        right: 392px;
+        top: 124px;
+    }
+
+    body.show-buildings .zoom,
+    body.show-buildings .closeup {
+        right: 592px;
+    }
+
+    .map-legend {
+        left: 16px;
+        bottom: 16px;
+    }
+
+    /* windows still cover everything, bubbles included */
+    .win-back {
+        z-index: 40;
+    }
+}
+""";
+
+        String partBody = """
 </style>
 </head>
 
 <body>
 
-<div class="topbar">
+<div class="topbar" role="banner">
 
     <div class="top-row">
 
-        <div class="logo">ParkFind</div>
+        <div class="logo">
+            <span class="logo-mark">P</span>
+            <span>ParkFind<small>Campus parking</small></span>
+        </div>
 
-        <input id="search" class="search"
-               placeholder="Search a building, lot or spot (e.g. CUB, Lot 41, Sage B-04)">
+        <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="search" class="search" aria-label="Search a building, lot or spot"
+                   placeholder="Search a building, lot or spot (e.g. CUB, Lot 41, Sage B-04)">
+        </div>
 
         <div class="updated" id="updated">
             <span class="dot" id="updatedDot"></span>
             <span id="updatedText">Connecting to live data&hellip;</span>
         </div>
+
+        <div class="acct" id="acct"></div>
 
     </div>
 
@@ -1504,6 +2605,45 @@ body.show-buildings .bpin { display: inline; }
         <button class="btn" id="toastOk">OK</button>
     </div>
 
+</div>
+
+<!-- sign-in box. hidden until the header's Sign in button opens it -->
+<div class="auth-back hidden" id="authBack">
+    <div class="auth" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+        <button type="button" class="auth-x" id="authX" aria-label="Close">&times;</button>
+        <div class="auth-brand"><span class="logo-mark">P</span>ParkFind</div>
+        <h2 id="authTitle">Sign in</h2>
+        <p class="auth-sub">Tell ParkFind which permit you park with.</p>
+
+        <form id="authForm" novalidate>
+            <div class="field" id="fEmail">
+                <label for="authEmail">Email</label>
+                <div class="box">
+                    <input id="authEmail" type="email" autocomplete="username" placeholder="you@school.edu">
+                </div>
+                <div class="field-err" id="errEmail" role="alert"></div>
+            </div>
+
+            <div class="field" id="fPass">
+                <label for="authPass">Password</label>
+                <div class="box">
+                    <input id="authPass" type="password" autocomplete="current-password" placeholder="Enter your password">
+                    <button type="button" class="show-pw" id="showPw">Show</button>
+                </div>
+                <div class="field-err" id="errPass" role="alert"></div>
+            </div>
+
+            <div class="field">
+                <span class="lab" id="permitLab">Parking permit (optional)</span>
+                <div class="seg" id="permitSeg" role="group" aria-labelledby="permitLab"></div>
+            </div>
+
+            <button type="submit" class="auth-go">Sign in</button>
+            <button type="button" class="auth-alt" id="authGuest">Continue as guest</button>
+        </form>
+
+        <p class="auth-note">Demo sign-in: ParkFind has no account server yet, so your password is not checked, sent or saved. Only your name, email and permit stay in this browser.</p>
+    </div>
 </div>
 
 <script>
@@ -5311,16 +6451,24 @@ function bleed(pad) {
 // ugly: on narrow screens (phones) the column sits under the map, so the map fits the width instead.
 function fit() {
     const bw = scroller.clientWidth, bh = scroller.clientHeight;
+    let shift = 0;   // px of spare scenery scrolled out of view on the left
     if (window.innerWidth <= 900) {
         zoom = Math.max(0.25, Math.min(2.5, bw / MAP_W));
         bleed(0);
     } else {
-        zoom = Math.max(0.25, Math.min(2.5, bh / MAP_H, bw / MAP_W));
-        bleed(Math.max(0, (bw / zoom - MAP_W) / 2));
+        // design layer: the map is the whole screen and the right-hand column floats over its right edge.
+        // Fit the campus into the part the column leaves free, then scroll the spare scenery on the
+        // left out of view. (over is 0 when the column is not floating, which is the old behaviour.)
+        const sc = document.querySelector(".side-col");
+        const over = (sc && window.getComputedStyle(sc).position === "absolute")
+            ? Math.max(0, Math.round(window.innerWidth - sc.getBoundingClientRect().left + 12)) : 0;
+        zoom = Math.max(0.25, Math.min(2.5, bh / MAP_H, (bw - over) / MAP_W));
+        bleed(Math.max(0, ((bw / zoom - MAP_W) + over / zoom) / 2));
+        shift = over;
     }
     fitZoom = zoom;
     applyZoom();
-    scroller.scrollLeft = 0;
+    scroller.scrollLeft = shift;
     scroller.scrollTop = 0;
     placeLabels();   // what is on screen changed (box size, Buildings switch): re-check who covers whom
 }
@@ -5388,13 +6536,286 @@ renderTopBar();
 updateLotPins();
 fetchStatus();  // first poll last: it reads the tab (filter), declared above
 startLocation();
+""";
+
+        String partAuth = """
+// ---------- sign in (front end only, until there is an account server) ----------
+// why: a driver says who they are and which permit they park with, and the page remembers it.
+// boundary: keeps a display name, email and permit in this browser (localStorage). The password is only
+//   checked for being filled in and is then thrown away: nothing is verified, sent or saved.
+// ugly: anyone can "sign in" as anyone, so nothing may rely on this for safety until a real login exists.
+//   The permit only changes which lots are offered when FEATURES.permits is on (see the top of this script).
+const USER_KEY = "parkfind.user";
+const SIGN_IN_PERMITS = ["commuter", "resident", "faculty_staff", "visitor"];
+const USER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>';
+
+let user = null;
+try {
+    const raw = window.localStorage.getItem(USER_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed.email === "string" && typeof parsed.name === "string") {
+        user = parsed;
+    }
+} catch (e) {
+    user = null;   // storage blocked or unreadable: start signed out
+}
+
+function nameFromEmail(email) {
+    let local = email.split("@")[0];
+    ["_", "-", "."].forEach(function (c) {
+        local = local.split(c).join(" ");
+    });
+    const words = local.split(" ").filter(function (w) {
+        return w !== "";
+    }).map(function (w) {
+        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    });
+    return words.length > 0 ? words.join(" ") : "Driver";
+}
+
+function initialsOf(name) {
+    const parts = name.split(" ");
+    return (parts[0].charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
+}
+
+// not a full email check, just enough to catch typos: something@something.something
+function emailLooksRight(e) {
+    const at = e.indexOf("@");
+    return at > 0 && e.indexOf(" ") < 0 && e.indexOf(".", at) > at + 1 && e.charAt(e.length - 1) !== ".";
+}
+
+// the permit is the one thing here that reaches the rest of the page (lot pins, lot list, lot window)
+function applyPermit(p) {
+    myPermit = p;
+    try {
+        window.localStorage.setItem("parkfind.permit", p);
+    } catch (e) {
+        // not remembered; still applies now
+    }
+    if (FEATURES.permits) {
+        drawChips();   // the "Parking as" chip shows the new value
+    }
+    updateLotPins();
+    renderMeCard();
+    if (winOpen) {
+        renderWindow();
+    }
+}
+
+// ----- the account button in the header (and its menu) -----
+
+const acct = document.getElementById("acct");
+
+function closeAcctMenu() {
+    const menu = document.getElementById("acctMenu");
+    if (menu) {
+        menu.classList.add("hidden");
+    }
+    const b = acct.querySelector(".acct-btn");
+    if (b) {
+        b.setAttribute("aria-expanded", "false");
+    }
+}
+
+function signOut() {
+    user = null;
+    try {
+        window.localStorage.removeItem(USER_KEY);
+    } catch (e) {
+        // nothing to forget
+    }
+    applyPermit("any");
+    renderAccount();
+}
+
+function renderAccount() {
+    while (acct.firstChild) {
+        acct.removeChild(acct.firstChild);
+    }
+    const btn = h("button", "acct-btn", undefined, acct);
+    btn.type = "button";
+
+    if (user === null) {
+        btn.insertAdjacentHTML("afterbegin", USER_ICON);
+        h("span", undefined, "Sign in", btn);
+        btn.addEventListener("click", openAuth);
+        return;
+    }
+
+    btn.className = "acct-btn in";
+    btn.setAttribute("aria-haspopup", "true");
+    btn.setAttribute("aria-expanded", "false");
+    h("span", "avatar", initialsOf(user.name), btn);
+    h("span", "acct-name", user.name.split(" ")[0], btn);
+    h("span", "acct-chev", String.fromCharCode(9662), btn);
+
+    const menu = h("div", "acct-menu hidden", undefined, acct);
+    menu.id = "acctMenu";
+    const who = h("div", "acct-who", undefined, menu);
+    h("span", "avatar", initialsOf(user.name), who);
+    const text = h("div", undefined, undefined, who);
+    h("div", "acct-name", user.name, text);
+    h("div", "acct-mail", user.email, text);
+
+    const row = h("div", "acct-row", "Parking permit", menu);
+    h("b", undefined, PERMIT_NAMES[user.permit] || PERMIT_NAMES.any, row);
+
+    const out = h("button", "acct-item", "Sign out", menu);
+    out.type = "button";
+    out.addEventListener("click", signOut);
+
+    btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        const nowOpen = menu.classList.toggle("hidden") === false;
+        btn.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+    });
+}
+
+document.addEventListener("click", function (ev) {
+    if (!acct.contains(ev.target)) {
+        closeAcctMenu();
+    }
+});
+
+// ----- the sign-in box -----
+
+const authBack = document.getElementById("authBack");
+const authForm = document.getElementById("authForm");
+const authEmail = document.getElementById("authEmail");
+const authPass = document.getElementById("authPass");
+const permitSeg = document.getElementById("permitSeg");
+let chosenPermit = "";       // "" = not picked: the page treats that as "any"
+let authReturnTo = null;     // what had focus before the box opened
+
+function setFieldError(which, message) {
+    document.getElementById("f" + which).classList.toggle("bad", message !== "");
+    document.getElementById("err" + which).textContent = message;
+}
+
+function drawPermitChoices() {
+    while (permitSeg.firstChild) {
+        permitSeg.removeChild(permitSeg.firstChild);
+    }
+    SIGN_IN_PERMITS.forEach(function (k) {
+        const b = h("button", chosenPermit === k ? "on" : "", PERMIT_NAMES[k], permitSeg);
+        b.type = "button";
+        b.setAttribute("aria-pressed", chosenPermit === k ? "true" : "false");
+        b.addEventListener("click", function () {
+            chosenPermit = (chosenPermit === k) ? "" : k;   // click again to un-pick
+            drawPermitChoices();
+        });
+    });
+}
+
+function openAuth() {
+    closeAcctMenu();
+    authReturnTo = document.activeElement;
+    setFieldError("Email", "");
+    setFieldError("Pass", "");
+    authPass.value = "";
+    authPass.type = "password";
+    document.getElementById("showPw").textContent = "Show";
+    chosenPermit = SIGN_IN_PERMITS.indexOf(myPermit) >= 0 ? myPermit : "";
+    drawPermitChoices();
+    authBack.classList.remove("hidden");
+    authEmail.focus();
+}
+
+function closeAuth() {
+    authBack.classList.add("hidden");
+    authPass.value = "";   // never keep the password around
+    if (authReturnTo && authReturnTo.focus) {
+        authReturnTo.focus();
+    }
+}
+
+authForm.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    const email = authEmail.value.trim();
+    const goodEmail = emailLooksRight(email);
+    const goodPass = authPass.value !== "";
+    setFieldError("Email", goodEmail ? "" : "Enter a valid email, like you@school.edu");
+    setFieldError("Pass", goodPass ? "" : "Enter your password");
+    if (!goodEmail) {
+        authEmail.focus();
+        return;
+    }
+    if (!goodPass) {
+        authPass.focus();
+        return;
+    }
+
+    user = { name: nameFromEmail(email), email: email, permit: chosenPermit === "" ? "any" : chosenPermit };
+    try {
+        window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch (e) {
+        // not remembered after a reload; still signed in for now
+    }
+    authReturnTo = null;
+    closeAuth();
+    applyPermit(user.permit);
+    renderAccount();
+});
+
+authEmail.addEventListener("input", function () {
+    setFieldError("Email", "");
+});
+authPass.addEventListener("input", function () {
+    setFieldError("Pass", "");
+});
+
+document.getElementById("showPw").addEventListener("click", function () {
+    const showing = authPass.type === "text";
+    authPass.type = showing ? "password" : "text";
+    this.textContent = showing ? "Show" : "Hide";
+});
+
+document.getElementById("authX").addEventListener("click", closeAuth);
+document.getElementById("authGuest").addEventListener("click", closeAuth);
+authBack.addEventListener("click", function (ev) {
+    if (ev.target === authBack) {
+        closeAuth();
+    }
+});
+
+// Esc closes the box first (before the lot window's own Esc), and Tab stays inside it
+document.addEventListener("keydown", function (ev) {
+    if (authBack.classList.contains("hidden")) {
+        if (ev.key === "Escape") {
+            closeAcctMenu();
+        }
+        return;
+    }
+    if (ev.key === "Escape") {
+        ev.stopImmediatePropagation();
+        closeAuth();
+        return;
+    }
+    if (ev.key === "Tab") {
+        const items = authBack.querySelectorAll("button, input");
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+            ev.preventDefault();
+            last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+            ev.preventDefault();
+            first.focus();
+        }
+    }
+}, true);
+
+renderAccount();
+""";
+
+        String partTail = """
 
 </script>
 
 </body>
 </html>
 """;
-        String page = part1 + part2 + part2b + part3;
+        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partTail;
 
         return page.replace("__LAYOUT_JSON__", buildLayoutJson(layout));
     }
