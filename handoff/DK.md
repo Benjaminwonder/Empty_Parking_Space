@@ -17,3 +17,9 @@ Set up and ran the Python backend using server.py and the parkfind package, orga
   lines), an "All sites" button in the top bar, one line in onFix (discoveryFix), a discOpen gate in
   maybeOpenNearest, and a re-render in onGeoError. Nothing else in the page changed. Please review it as
   your own S1-DK-2/3/4 and change anything you would have done differently.
+  Merged onto DK's 11-23 redesign (2026-11-30): the front door wears the new logo; on desktop "All sites" is
+  its own bubble bottom-left (the see-through header let the search bubble cover it); on phones it stays in
+  the header row. Toast sits above the front door. Sign-in untouched.
+
+11-23-26
+Redid the layout of the website itself with a nonboardered map as the background with the buttons being bubbles above it. Also added a sign in button, It summons a box that asks for an email and password. Under that it has an optional parking permit question with box's saying vistor, commuter, resident, or fauctly staff. With also an option below to continue as guest. 
