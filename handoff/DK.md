@@ -17,3 +17,6 @@ Set up and ran the Python backend using server.py and the parkfind package, orga
 
 11-23-26
 Redid the layout of the website itself with a nonboardered map as the background with the buttons being bubbles above it. Also added a sign in button, It summons a box that asks for an email and password. Under that it has an optional parking permit question with box's saying vistor, commuter, resident, or fauctly staff. With also an option below to continue as guest. 
+
+11-30-26
+added the interactive map with address tracking to anywhere in the United States, an flexiable outline is created and covered over the map making it interactive allowing you to click any building and it finds out what is the closest parking lot and takes you to it.
