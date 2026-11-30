@@ -12,6 +12,7 @@ progress/
 .venv*/
 parking-space-occupancy/
 parking-research/
+Parking-Spot-Occupancy-Recognition/
 sam2/
 models/
 *.pt
