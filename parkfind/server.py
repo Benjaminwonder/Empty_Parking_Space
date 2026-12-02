@@ -23,6 +23,10 @@ from parkfind.demo import DemoBook
 from parkfind.forecast import Forecaster, lot_counts
 from parkfind.confirmations import LabelLog
 from parkfind.lastseen import load_layout, read_feed, status
+from parkfind.accounts import AccountBook, AccountRefused
+
+ACCOUNTS_FILE = Path(__file__).resolve().parent.parent / "out" / "accounts" / "accounts.json"   # git-ignored
+MAX_BODY = 8192   # an account request is a few short fields; anything bigger is refused, never read
 
 
 _FEED_CACHE = {"key": None, "times": [], "events": [], "rejected": 0}
@@ -98,7 +102,7 @@ def build_view(run, layout, clock, book, vehicle_class, driver_id, lot_id=None, 
 PAGE_ORIGIN = "http://localhost:8085"
 
 
-def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=None, labels=None):
+def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=None, labels=None, accounts=None):
     """
     why: Bind the selected feed, layout, clock, claim book and driver reports to each HTTP request.
     boundary: GET /view (SK-VIEW); POST /claim, /release, /parked, /taken (SK-CLAIM); POST /report (SK-REPORT);
@@ -107,12 +111,14 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
     """
 
     class ParkFindHandler(BaseHTTPRequestHandler):
-        def _send_json(self, code, body):
+        def _send_json(self, code, body, no_store=False):
             payload = json.dumps(body).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Access-Control-Allow-Origin", PAGE_ORIGIN)
+            if no_store:
+                self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(payload)
 
@@ -125,7 +131,50 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", PAGE_ORIGIN)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
             self.end_headers()
+
+        def _account(self, path):
+            """
+            why: create an account, sign in, see or change who is signed in, sign out (parkfind/accounts.py).
+            boundary: reads a small JSON body and the Authorization header; answers JSON, never cached.
+            ugly: the password travels in the body, never in the address (addresses end up in logs and history).
+            """
+            if accounts is None:
+                self._send_json(404, {"code": "no_accounts", "message": "Accounts are not switched on."})
+                return
+            token = self.headers.get("Authorization", "")
+            token = token[7:].strip() if token.lower().startswith("bearer ") else ""
+            try:
+                if self.command == "GET" and path == "/account/me":
+                    self._send_json(200, accounts.me(token), no_store=True)
+                    return
+                if self.command != "POST":
+                    self._send_json(405, {"code": "bad_method", "message": "Use POST."})
+                    return
+                size = int(self.headers.get("Content-Length") or 0)
+                if size > MAX_BODY:
+                    self._send_json(413, {"code": "too_big", "message": "That request is too large."})
+                    return
+                try:
+                    body = json.loads(self.rfile.read(size) or b"{}") if size else {}
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    self._send_json(400, {"code": "bad_json", "message": "Send the fields as a JSON object."})
+                    return
+                if path == "/account/create":
+                    self._send_json(201, accounts.create(body), no_store=True)
+                elif path == "/account/login":
+                    self._send_json(200, accounts.login(body), no_store=True)
+                elif path == "/account/update":
+                    self._send_json(200, accounts.update(token, body), no_store=True)
+                elif path == "/account/logout":
+                    self._send_json(200, accounts.logout(token), no_store=True)
+                else:
+                    self._send_json(404, {"code": "not_found", "message": f"Nothing at {path}."})
+            except AccountRefused as refused:
+                self._send_json(refused.status, {"code": refused.code, "message": refused.message}, no_store=True)
 
         def do_POST(self):
             """
@@ -134,6 +183,9 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
             ugly: Two drivers can press Claim at the same instant; the book's lock lets exactly one win, the other gets 409.
             """
             request = urlsplit(self.path)
+            if request.path.startswith("/account/"):
+                self._account(request.path)
+                return
             params = parse_qs(request.query)
             driver_id = params.get("driver_id", [""])[0]
             now = clock()
@@ -225,6 +277,10 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
             """
             request = urlsplit(self.path)
 
+            if request.path.startswith("/account/"):
+                self._account(request.path)
+                return
+
             if request.path != "/view":
                 self.send_error(404, "Not found")
                 return
@@ -277,6 +333,8 @@ def main():
                         help="replay start, e.g. 2026-09-21T08:15:00-04:00 (default: the feed's first report)")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--accounts", type=Path, default=ACCOUNTS_FILE,
+                        help="where driver accounts are kept (default out/accounts/accounts.json, git-ignored)")
     parser.add_argument("--demo", action="store_true",
                         help="replaying a recording for a demo: allow the watcher's own demo car (POST /demo/park)")
     args = parser.parse_args()
@@ -300,7 +358,8 @@ def main():
     labels = LabelLog(args.run / "labels.jsonl", graded)
     handler = make_handler(args.run, layout, clock, ClaimBook(labels), ReportBook(),
                            (DemoBook(), args.speed) if args.demo else None,
-                           Forecaster(lambda t: current_status(args.run, layout, t)), labels)
+                           Forecaster(lambda t: current_status(args.run, layout, t)), labels,
+                           AccountBook(args.accounts))
 
     server = ThreadingHTTPServer(("localhost", args.port), handler)
 

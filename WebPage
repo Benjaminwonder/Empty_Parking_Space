@@ -3303,6 +3303,19 @@ button, input, select { font-family: inherit; }
 .lp-n { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
 .lp-name { font-size: 12px; font-weight: 700; color: var(--ink-3); }
 .lp.no-permit { opacity: 0.45; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 4px 0 16px;
+             background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.auth-tabs button { height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2);
+                    font-weight: 700; font-size: 14px; cursor: pointer; }
+.auth-tabs button.on { background: #ffffff; color: var(--ink); box-shadow: var(--shadow-sm); }
+.field-hint { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+.auth-err { min-height: 0; font-size: 13px; font-weight: 600; color: #b42318; }
+.auth-err:not(:empty) { margin: 2px 0 10px; padding: 8px 12px; border-radius: 10px; background: #fef3f2; }
+.auth-go[disabled] { opacity: 0.6; cursor: wait; }
+.auth [hidden] { display: none !important; }
+.auth-go, .auth-go:hover, .auth-go:focus, .auth-go:active { background: var(--ink); border-color: var(--ink); color: #ffffff; }
+.seg button.on, .seg button[aria-pressed="true"] { background: var(--paper); border-color: var(--ink); color: var(--ink);
+                                                   box-shadow: inset 0 0 0 1px var(--ink); }
 .pins-compact .lp-name { display: none; }
 .pins-compact .lp { padding-right: 9px; }
 .pins-compact .lp-wrap:hover, .pins-compact .lp-wrap:focus { z-index: 1000 !important; }
@@ -3520,10 +3533,22 @@ button, input, select { font-family: inherit; }
     <div class="auth" role="dialog" aria-modal="true" aria-labelledby="authTitle">
         <button type="button" class="auth-x" id="authX" aria-label="Close">&times;</button>
         <div class="auth-brand"><span class="logo-mark">P</span>ParkFind</div>
-        <h2 id="authTitle">Sign in</h2>
-        <p class="auth-sub">Tell ParkFind which permit you park with.</p>
+        <div class="auth-tabs" role="tablist" aria-label="Sign in or create an account">
+            <button type="button" role="tab" id="tabIn" class="on" aria-selected="true">Sign in</button>
+            <button type="button" role="tab" id="tabUp" aria-selected="false">Create account</button>
+        </div>
+        <h2 id="authTitle">Welcome back</h2>
+        <p class="auth-sub" id="authSub">Sign in to keep your permit on every device.</p>
 
         <form id="authForm" novalidate>
+            <div class="field" id="fName" hidden>
+                <label for="authName">Your name</label>
+                <div class="box">
+                    <input id="authName" type="text" autocomplete="name" maxlength="60" placeholder="First and last name">
+                </div>
+                <div class="field-err" id="errName" role="alert"></div>
+            </div>
+
             <div class="field" id="fEmail">
                 <label for="authEmail">Email</label>
                 <div class="box">
@@ -3538,19 +3563,21 @@ button, input, select { font-family: inherit; }
                     <input id="authPass" type="password" autocomplete="current-password" placeholder="Enter your password">
                     <button type="button" class="show-pw" id="showPw">Show</button>
                 </div>
+                <div class="field-hint" id="passHint" hidden>At least 8 characters.</div>
                 <div class="field-err" id="errPass" role="alert"></div>
             </div>
 
-            <div class="field">
+            <div class="field" id="fPermit" hidden>
                 <span class="lab" id="permitLab">Parking permit (optional)</span>
                 <div class="seg" id="permitSeg" role="group" aria-labelledby="permitLab"></div>
             </div>
 
-            <button type="submit" class="auth-go">Sign in</button>
+            <div class="auth-err" id="authErr" role="alert"></div>
+            <button type="submit" class="auth-go" id="authGo">Sign in</button>
             <button type="button" class="auth-alt" id="authGuest">Continue as guest</button>
         </form>
 
-        <p class="auth-note">Demo sign-in: ParkFind has no account server yet, so your password is not checked, sent or saved. Only your name, email and permit stay in this browser.</p>
+        <p class="auth-note">Your password is stored scrambled (hashed) on the ParkFind server and never shown again. An account never shares where you are.</p>
     </div>
 </div>
 
@@ -7452,11 +7479,12 @@ startLocation();
 """;
 
         String partAuth = """
-// ---------- sign in (front end only, until there is an account server) ----------
-// why: a driver says who they are and which permit they park with, and the page remembers it.
-// boundary: keeps a display name, email and permit in this browser (localStorage). The password is only
-//   checked for being filled in and is then thrown away: nothing is verified, sent or saved.
-// ugly: anyone can "sign in" as anyone, so nothing may rely on this for safety until a real login exists.
+// ---------- accounts: create one, sign in, sign out (server: parkfind/accounts.py) ----------
+// why: a driver signs in once and keeps their name and permit on every device.
+// boundary: email and password go to /api/account/create or /login in the request body (never the address);
+//   the server answers with a session token, kept in this browser with the name, email and permit. The password
+//   is never kept here. Every later call sends the token as "Authorization: Bearer ...".
+// ugly: the token in localStorage is as safe as this browser; signing out forgets it here and on the server.
 //   The permit only changes which lots are offered when FEATURES.permits is on (see the top of this script).
 const USER_KEY = "parkfind.user";
 const SIGN_IN_PERMITS = ["commuter", "resident", "faculty_staff", "visitor"];
@@ -7466,7 +7494,8 @@ let user = null;
 try {
     const raw = window.localStorage.getItem(USER_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed.email === "string" && typeof parsed.name === "string") {
+    // only real sessions: an old demo "sign-in" (no token) is dropped
+    if (parsed && typeof parsed.email === "string" && typeof parsed.name === "string" && typeof parsed.token === "string") {
         user = parsed;
     }
 } catch (e) {
@@ -7530,7 +7559,34 @@ function closeAcctMenu() {
     }
 }
 
+const ACCOUNT_URL = SK_VIEW_URL.replace("/view", "/account");
+
+// one call to the account server; resolves { ok, status, body } and never throws on a 4xx
+function accountCall(path, body, token) {
+    const headers = { "Content-Type": "application/json" };
+    if (token) {
+        headers.Authorization = "Bearer " + token;
+    }
+    return fetch(ACCOUNT_URL + path, { method: body === undefined ? "GET" : "POST", headers: headers,
+                                       body: body === undefined ? undefined : JSON.stringify(body) })
+        .then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; });
+        });
+}
+
+function keepUser(u, token) {
+    user = { name: u.name, email: u.email, permit: u.permit || "any", token: token };
+    try {
+        window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch (e) {
+        // not remembered after a reload; still signed in for now
+    }
+}
+
 function signOut() {
+    if (user && user.token) {
+        accountCall("/logout", {}, user.token).catch(function () { /* signed out here either way */ });
+    }
     user = null;
     try {
         window.localStorage.removeItem(USER_KEY);
@@ -7598,6 +7654,34 @@ const authEmail = document.getElementById("authEmail");
 const authPass = document.getElementById("authPass");
 const permitSeg = document.getElementById("permitSeg");
 let chosenPermit = "";       // "" = not picked: the page treats that as "any"
+let authMode = "in";         // "in" = sign in, "up" = create account
+const authName = document.getElementById("authName");
+const authGo = document.getElementById("authGo");
+const authErr = document.getElementById("authErr");
+
+function setAuthMode(mode) {
+    authMode = mode;
+    const up = mode === "up";
+    document.getElementById("tabIn").classList.toggle("on", !up);
+    document.getElementById("tabUp").classList.toggle("on", up);
+    document.getElementById("tabIn").setAttribute("aria-selected", up ? "false" : "true");
+    document.getElementById("tabUp").setAttribute("aria-selected", up ? "true" : "false");
+    document.getElementById("authTitle").textContent = up ? "Create your account" : "Welcome back";
+    document.getElementById("authSub").textContent = up ? "Save your permit and sign in on any device."
+                                                       : "Sign in to keep your permit on every device.";
+    document.getElementById("fName").hidden = !up;
+    document.getElementById("fPermit").hidden = !up;
+    document.getElementById("passHint").hidden = !up;
+    authPass.setAttribute("autocomplete", up ? "new-password" : "current-password");
+    authPass.setAttribute("placeholder", up ? "Choose a password" : "Enter your password");
+    authGo.textContent = up ? "Create account" : "Sign in";
+    authErr.textContent = "";
+    setFieldError("Name", "");
+    setFieldError("Email", "");
+    setFieldError("Pass", "");
+}
+document.getElementById("tabIn").addEventListener("click", function () { setAuthMode("in"); authEmail.focus(); });
+document.getElementById("tabUp").addEventListener("click", function () { setAuthMode("up"); authName.focus(); });
 let authReturnTo = null;     // what had focus before the box opened
 
 function setFieldError(which, message) {
@@ -7623,9 +7707,9 @@ function drawPermitChoices() {
 function openAuth() {
     closeAcctMenu();
     authReturnTo = document.activeElement;
-    setFieldError("Email", "");
-    setFieldError("Pass", "");
+    setAuthMode("in");
     authPass.value = "";
+    authGo.disabled = false;
     authPass.type = "password";
     document.getElementById("showPw").textContent = "Show";
     chosenPermit = SIGN_IN_PERMITS.indexOf(myPermit) >= 0 ? myPermit : "";
@@ -7642,13 +7726,22 @@ function closeAuth() {
     }
 }
 
+// which field a server refusal belongs to; anything else shows above the button
+const AUTH_FIELD = { bad_email: "Email", email_taken: "Email", weak_password: "Pass", bad_login: "Pass", bad_name: "Name" };
+
 authForm.addEventListener("submit", function (ev) {
     ev.preventDefault();
+    if (authGo.disabled) {
+        return;   // already sent; one request at a time
+    }
+    const up = authMode === "up";
     const email = authEmail.value.trim();
+    const password = authPass.value;
     const goodEmail = emailLooksRight(email);
-    const goodPass = authPass.value !== "";
+    const goodPass = up ? password.length >= 8 : password !== "";
+    authErr.textContent = "";
     setFieldError("Email", goodEmail ? "" : "Enter a valid email, like you@school.edu");
-    setFieldError("Pass", goodPass ? "" : "Enter your password");
+    setFieldError("Pass", goodPass ? "" : (up ? "Use at least 8 characters." : "Enter your password"));
     if (!goodEmail) {
         authEmail.focus();
         return;
@@ -7658,20 +7751,60 @@ authForm.addEventListener("submit", function (ev) {
         return;
     }
 
-    user = { name: nameFromEmail(email), email: email, permit: chosenPermit === "" ? "any" : chosenPermit };
-    try {
-        window.localStorage.setItem(USER_KEY, JSON.stringify(user));
-    } catch (e) {
-        // not remembered after a reload; still signed in for now
-    }
-    authReturnTo = null;
-    closeAuth();
-    applyPermit(user.permit);
-    renderAccount();
+    const body = up ? { email: email, password: password, name: authName.value.trim() || nameFromEmail(email),
+                        permit: chosenPermit === "" ? "any" : chosenPermit }
+                    : { email: email, password: password };
+    authGo.disabled = true;
+    authGo.textContent = up ? "Creating account…" : "Signing in…";
+    accountCall(up ? "/create" : "/login", body).then(function (res) {
+        authGo.disabled = false;
+        authGo.textContent = up ? "Create account" : "Sign in";
+        if (!res.ok) {
+            const field = AUTH_FIELD[res.body.code];
+            const msg = res.body.message || "That didn't work. Try again.";
+            if (field) {
+                setFieldError(field, msg);
+                (field === "Email" ? authEmail : field === "Name" ? authName : authPass).focus();
+            } else {
+                authErr.textContent = res.status === 502 ? "Can't reach ParkFind right now. Try again in a moment." : msg;
+            }
+            return;
+        }
+        keepUser(res.body.user, res.body.token);
+        authReturnTo = null;
+        closeAuth();
+        applyPermit(user.permit);
+        renderAccount();
+        showToast(up ? "Account created" : "Signed in", up ? "You're signed in as " + user.email + "."
+                                                          : "Welcome back, " + user.name.split(" ")[0] + ".");
+    }).catch(function () {
+        authGo.disabled = false;
+        authGo.textContent = up ? "Create account" : "Sign in";
+        authErr.textContent = "Can't reach ParkFind right now. Try again in a moment.";
+    });
 });
+
+// on load: check the saved session is still good, and pick up a permit changed on another device
+if (user !== null) {
+    accountCall("/me", undefined, user.token).then(function (res) {
+        if (res.ok) {
+            keepUser(res.body.user, user.token);
+            applyPermit(user.permit);
+            renderAccount();
+        } else if (res.status === 401) {
+            user = null;   // expired or signed out elsewhere: forget it quietly
+            try { window.localStorage.removeItem(USER_KEY); } catch (e) { /* nothing to forget */ }
+            renderAccount();
+        }
+    }).catch(function () { /* server not answering: keep showing what we had */ });
+}
 
 authEmail.addEventListener("input", function () {
     setFieldError("Email", "");
+    authErr.textContent = "";
+});
+authName.addEventListener("input", function () {
+    setFieldError("Name", "");
 });
 authPass.addEventListener("input", function () {
     setFieldError("Pass", "");
@@ -7705,7 +7838,8 @@ document.addEventListener("keydown", function (ev) {
         return;
     }
     if (ev.key === "Tab") {
-        const items = authBack.querySelectorAll("button, input");
+        const items = Array.prototype.filter.call(authBack.querySelectorAll("button, input"),
+                                                  function (el) { return el.offsetParent !== null; });
         const first = items[0];
         const last = items[items.length - 1];
         if (ev.shiftKey && document.activeElement === first) {

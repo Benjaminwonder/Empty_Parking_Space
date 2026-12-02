@@ -87,3 +87,19 @@ verified: quick and slow feeds both return 120 stalls; CORS allows http://localh
            pins show live counts, a pin opens its lot window, the window sits in front, no page errors.
            Not checked here: real map tiles (blocked in the test workspace).
   → DK: please review on your laptop and phone; merge into main if you agree.
+
+2026-12-02 · Accounts (branch ui-redesign) · create an account, sign in, sign out (replaces the demo sign-in)
+  landed: parkfind/accounts.py (DI): AccountBook kept in out/accounts/accounts.json (git-ignored). Passwords stored only as
+          PBKDF2-HMAC-SHA256 (310,000 rounds, 16-byte salt each); session tokens are random 32 bytes, stored only as their
+          SHA-256, 30 days. 5 failed sign-ins per email per 10 min, then 429. Wrong password and unknown email answer alike.
+          server.py: POST /account/create (201), /account/login, /account/update, /account/logout; GET /account/me;
+          password in the JSON body, token in "Authorization: Bearer"; bodies over 8 KB refused unread; no-store.
+          --accounts <file> to move the store. WebPage: Sign in / Create account tabs in the existing box, real calls through
+          /api/account/*, session checked on load, old demo "sign-ins" (no token) dropped.
+          tests/test_accounts.py: 25 checks (create, duplicate, weak password, bad email, sign in, same answer for wrong
+          password and unknown email, 429, me, update, logout, restart, nothing secret on disk or in answers).
+  note: the plan (S5, SK-PERMIT) kept drivers anonymous: a permit token, no email or password. Accounts are optional; nothing
+        else depends on them, and a signed-in driver's location still never reaches the server. → BD: does this need a
+        TeamVote (V-11)? → DK: the box is yours to restyle; keep the ids (tabIn, tabUp, authName, authGo, authErr).
+  not yet: password reset (needs email sending), deleting an account, HTTPS for the data server itself (the page serves
+           HTTPS with --phone; passwords cross only localhost from the page server to the data server).
