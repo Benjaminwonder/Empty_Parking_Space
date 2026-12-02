@@ -3395,37 +3395,96 @@ button, input, select { font-family: inherit; }
 """;
 
         String partBody = """
-/* ---------- the front door: which ParkFind site? (shown before Parkview) ---------- */
-.disc { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; background: #f4f5f7; }
+/* ---------- the front door: the whole ParkFind network on one map (shown before Parkview) ---------- */
+.disc { position: fixed; inset: 0; z-index: 3000; background: #e8ecef; font-family: inherit; }
 .disc.off { display: none; }
-.disc-top { background: #ffffff; border-bottom: 1px solid #ddd; padding: 12px 20px 10px 20px;
-            display: flex; align-items: center; gap: 20px; }
-.disc-body { flex: 1; display: flex; min-height: 0; }
-#discMap { flex: 1; min-height: 0; background: #e5e7eb; }
-.disc-panel { width: 390px; overflow-y: auto; padding: 16px 18px; background: #ffffff; border-left: 1px solid #ddd; }
-.disc-panel h2 { margin: 0 0 4px 0; font-size: 18px; }
+#discMap { position: absolute; inset: 0; background: #e8ecef; }
+.disc-card, .disc-panel { position: absolute; left: 16px; width: 384px; background: #ffffff; z-index: 1000;
+                          border: 1px solid var(--line, #e2e6ea); border-radius: var(--r-lg, 18px);
+                          box-shadow: var(--shadow-md, 0 8px 24px rgba(22, 32, 42, 0.12)); }
+.disc-card { top: 16px; z-index: 1002; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.disc-brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.disc-brand .logo { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; }
+.disc-stats { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.disc-stat { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
+.disc-stat.live { background: #dcfce7; color: #14532d; }
+.disc-stat.demo { background: #e0e7ff; color: #3730a3; }
+.disc-stat.soon { background: #eef0f2; color: #4b5563; }
+.disc-search-wrap { position: relative; }
+.disc-search-wrap svg { position: absolute; left: 14px; top: 13px; width: 18px; height: 18px; color: #6b7280; }
+.disc-search-wrap .search { width: 100%; max-width: none; height: 44px; padding: 0 14px 0 42px; font-size: 15px;
+                            border: 1.5px solid var(--line, #d5dbe0); border-radius: var(--r-md, 12px); }
+.disc-suggest { position: absolute; left: 0; right: 0; top: 50px; background: #ffffff; border: 1px solid var(--line, #e2e6ea);
+                border-radius: 14px; box-shadow: 0 14px 34px rgba(22, 32, 42, 0.18); overflow: hidden; z-index: 5;
+                max-height: 60vh; overflow-y: auto; }
+.disc-suggest.hidden { display: none; }
+.sg-h { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6b7280;
+        padding: 10px 14px 4px; }
+.sg { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 14px; border: 0;
+      background: none; font: inherit; color: inherit; cursor: pointer; }
+.sg:hover, .sg.on { background: #f1f5f9; }
+.sg-ico { width: 30px; height: 30px; flex: none; border-radius: 9px; display: flex; align-items: center;
+          justify-content: center; font-size: 15px; font-weight: 800; background: #eef2f6; color: #334155; }
+.sg-ico.site { background: #dcfce7; color: #14532d; } .sg-ico.demo { background: #e0e7ff; color: #3730a3; }
+.sg-ico.lot { background: #1b8a3a; color: #ffffff; } .sg-ico.place { background: #fff7ed; color: #9a3412; }
+.sg-t { display: flex; flex-direction: column; min-width: 0; }
+.sg-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-t span { font-size: 12px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .disc-loc { font-size: 13px; color: #52606d; }
-.disc-h { font-size: 12px; color: #52606d; margin: 16px 0 2px 0; text-transform: uppercase; letter-spacing: .04em; }
-.disc-row { display: block; width: 100%; text-align: left; border: 1px solid #ddd; border-radius: 10px;
-            background: #ffffff; padding: 12px 14px; margin: 8px 0; cursor: pointer; font: inherit; color: inherit; }
-.disc-row:hover { border-color: #14532d; }
+.disc-panel { top: 196px; bottom: 16px; overflow-y: auto; padding: 6px 14px 14px; scrollbar-width: thin; }
+.disc-h { font-size: 11px; font-weight: 800; color: #6b7280; margin: 14px 2px 4px; text-transform: uppercase; letter-spacing: .06em; }
+.disc-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line, #e2e6ea);
+            border-radius: 14px; background: #ffffff; padding: 11px 12px; margin: 6px 0; cursor: pointer; font: inherit;
+            color: inherit; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.disc-row:hover { border-color: #94a3b8; box-shadow: 0 4px 14px rgba(22, 32, 42, 0.10); transform: translateY(-1px); }
 .disc-row.rec { border: 2px solid #14532d; background: #f0fdf4; }
-.disc-row:disabled { opacity: .6; cursor: default; background: #f4f5f7; border-color: #ddd; }
-.disc-rec { font-size: 11px; font-weight: bold; color: #14532d; margin-bottom: 4px; text-transform: uppercase;
-            letter-spacing: .05em; }
-.disc-name { font-weight: bold; font-size: 15px; }
-.disc-sub { font-size: 13px; color: #52606d; margin-top: 4px; }
-.disc-tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 2px 8px; border-radius: 10px;
-            margin-right: 6px; background: #dcfce7; color: #14532d; }
-.disc-tag.soon { background: #e5e7eb; color: #4b5563; }
-.disc-note { font-size: 12px; color: #6b7280; margin-top: 14px; }
+.disc-row.soon { cursor: default; background: #f8fafc; }
+.disc-row.soon:hover { transform: none; box-shadow: none; border-color: var(--line, #e2e6ea); }
+.disc-badge { width: 40px; height: 40px; flex: none; border-radius: 12px; display: flex; align-items: center;
+              justify-content: center; font-weight: 800; font-size: 18px; color: #ffffff; background: #1b8a3a; }
+.disc-badge.demo { background: linear-gradient(145deg, #6366f1, #3730a3); }
+.disc-badge.soon { background: #cbd5e1; color: #475569; }
+.disc-txt { min-width: 0; flex: 1; }
+.disc-rec { font-size: 11px; font-weight: 800; color: #14532d; margin-bottom: 2px; text-transform: uppercase; letter-spacing: .05em; }
+.disc-name { font-weight: 800; font-size: 15px; }
+.disc-sub { font-size: 12.5px; color: #52606d; margin-top: 3px; }
+.disc-go { flex: none; color: #94a3b8; font-size: 20px; }
+.disc-note { font-size: 12px; color: #6b7280; margin: 12px 2px 2px; }
+/* site pins on the network map: big enough to tap when the whole country is on screen */
+.sm-wrap { background: none; border: 0; }
+.sm { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 5px; border-radius: 999px; white-space: nowrap;
+      background: #ffffff; border: 2px solid #1b8a3a; box-shadow: 0 6px 16px rgba(22, 32, 42, 0.22); cursor: pointer;
+      font-size: 13px; color: #0f172a; transform: translate(-18px, -50%); transition: transform .15s, box-shadow .15s; }
+.sm:hover { transform: translate(-18px, -50%) scale(1.08); box-shadow: 0 10px 22px rgba(22, 32, 42, 0.28); }
+.sm-p { width: 26px; height: 26px; border-radius: 50%; background: #1b8a3a; color: #ffffff; font-weight: 800;
+        display: flex; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+.sm b { font-weight: 800; }
+.sm i { font-style: normal; color: #475569; font-size: 12px; }
+.sm.demo { border-color: #4f46e5; } .sm.demo .sm-p { background: #4f46e5; }
+.sm.soon { border-color: #94a3b8; background: #f8fafc; } .sm.soon .sm-p { background: #94a3b8; }
+.sm.many { border-color: #0f172a; } .sm.many .sm-p { background: #0f172a; }
+.sm.live .sm-p { animation: smPulse 2.4s infinite; }
+@keyframes smPulse { 0% { box-shadow: 0 0 0 0 rgba(27, 138, 58, .45); } 70% { box-shadow: 0 0 0 10px rgba(27, 138, 58, 0); }
+                     100% { box-shadow: 0 0 0 0 rgba(27, 138, 58, 0); } }
+.sm-you { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #ffffff;
+          box-shadow: 0 0 0 6px rgba(26, 115, 232, .25); }
+.sm-place { font-size: 26px; transform: translate(-50%, -90%); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .3)); }
 .sites-btn { border: 1px solid #ccc; background: #ffffff; border-radius: 18px; padding: 8px 14px; font: inherit;
              font-size: 13px; cursor: pointer; white-space: nowrap; }
+/* your account stays reachable on the front door: the same button, moved onto it while it shows */
+.disc > .acct { position: absolute; top: 16px; right: 16px; left: auto; z-index: 1003; }
+body.door-open .auth-back { z-index: 3200; }
 @media (max-width: 760px) {
-    .disc-top { padding: 10px 12px; gap: 10px; }
-    .disc-body { flex-direction: column; }
-    #discMap { flex: none; height: 40vh; }
-    .disc-panel { width: auto; flex: 1; border-left: none; border-top: 1px solid #ddd; padding: 12px 16px; }
+    .disc { display: flex; flex-direction: column; overflow-y: auto; background: #f4f5f7; }
+    .disc.off { display: none; }
+    .disc-card { position: relative; left: auto; top: auto; width: auto; margin: 10px 10px 0; padding: 12px; }
+    .disc-card { order: -1; }
+    .disc > .acct { top: 20px; right: 22px; }
+    .disc-brand { padding-right: 96px; }
+    .disc-stats { display: none; }
+    #discMap { position: relative; inset: auto; flex: none; height: 42vh; min-height: 260px; margin-top: 10px; }
+    .disc-panel { position: relative; left: auto; top: auto; bottom: auto; width: auto; margin: -16px 0 0; border-radius: 20px 20px 0 0;
+                  overflow: visible; padding: 8px 14px 24px; }
 }
 .toast { z-index: 3100; }   /* a message must show above the front door too */
 /* desktop: every filter shows (they wrap), the panel starts under the header whatever its height,
@@ -3456,23 +3515,28 @@ button, input, select { font-family: inherit; }
 
 <!-- the turn-by-turn banner: top level, so it shows in front of the search bar and the filter buttons -->
 <div class="nav-banner hidden" id="navBanner" role="status" aria-live="polite"></div>
-<!-- the front door: every ParkFind site, nearest first; tapping a live one opens its Parkview below -->
+<!-- the front door: every ParkFind site on one map, and one search across them all -->
 <div class="disc" id="disc">
-    <div class="disc-top">
-        <div class="logo">
-            <span class="logo-mark">P</span>
-            <span>ParkFind<small>Find a site</small></span>
+    <div id="discMap"></div>
+    <div class="disc-card">
+        <div class="disc-brand">
+            <div class="logo">
+                <span class="logo-mark">P</span>
+                <span>ParkFind<small>Every site</small></span>
+            </div>
+            <div class="disc-stats" id="discStats"></div>
         </div>
-        <input id="discSearch" class="search" placeholder="Where are you heading? Search a site">
+        <div class="disc-search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="discSearch" class="search" autocomplete="off" aria-label="Search ParkFind"
+                   placeholder="Search a site, lot, building or any place">
+            <div class="disc-suggest hidden" id="discSuggest" role="listbox"></div>
+        </div>
+        <div class="disc-loc" id="discLoc">Finding where you are&hellip;</div>
     </div>
-    <div class="disc-body">
-        <div id="discMap"></div>
-        <div class="disc-panel">
-            <h2>Parking near you</h2>
-            <div class="disc-loc" id="discLoc">Finding where you are&hellip;</div>
-            <div id="discList"></div>
-            <div class="disc-note">Your location stays on this device: distances are worked out here and never sent.</div>
-        </div>
+    <div class="disc-panel">
+        <div id="discList"></div>
+        <div class="disc-note">Your location stays on this device: distances are worked out here and never sent.</div>
     </div>
 </div>
 
@@ -9659,82 +9723,118 @@ function pageSiteSummary() {
                                                     " not up to date" : "");
 }
 
-// why: the first screen: which sites are near, which one we recommend, and which are not live yet.
-// boundary: reads discSites (the directory), discHere (this device) and the live site's verdicts; draws only.
-// ugly: no location (denied, or no HTTPS) means no "nearest": every site is listed and search still works;
-//       a coming_soon site is listed but can't be opened, since it has no data to show.
+// where distances are measured from: a searched place if there is one, else this device
+var discFocus = null;            // { lat, lng, name } from a place search, or null
+var discPlaceMark = null, discYou = null, discMarks = null, discAllFramed = false;
+
+function siteShort(s) {
+    return s.site_id === PAGE_SITE ? "Stetson University" : s.name.replace(/^.*·\\s*/, "");
+}
+
+function siteKind(s) {
+    return s.status === "coming_soon" ? "soon" : (isDemo(s) ? "demo" : "live");
+}
+
+function siteLine(s) {
+    const k = siteKind(s);
+    if (s.site_id === PAGE_SITE) {
+        return pageSiteSummary();
+    }
+    return k === "demo" ? "Demo campus · simulated data" : (k === "soon" ? "Coming soon · cameras not connected yet" : "Live");
+}
+
+// why: the first screen: every site we know, grouped, nearest first, with the one we'd pick highlighted.
+// boundary: reads discSites (the directory), discHere (this device) or discFocus (a searched place); draws only.
+// ugly: no location and no search means no "nearest": groups and names decide the order; coming soon is listed,
+//       never opened, since it has no data to show.
 function renderDiscovery() {
     const list = document.getElementById("discList");
     const loc = document.getElementById("discLoc");
-    const query = document.getElementById("discSearch").value.trim().toLowerCase();
     while (list.firstChild) {
         list.removeChild(list.firstChild);
     }
+    const from = discFocus || discHere;
     const rows = discSites.map(function (s) {
-        const here = discHere !== null && insideOutline(discHere.lat, discHere.lng, s.outline);
-        const dist = discHere === null ? null : (here ? 0 : haversineM(discHere.lat, discHere.lng, s.centre.lat, s.centre.lng));
-        return { site: s, here: here, dist: dist, live: s.status !== "coming_soon" };
-    }).filter(function (r) {
-        if (query !== "") {
-            return r.site.name.toLowerCase().indexOf(query) >= 0;
-        }
-        return r.dist === null || r.dist <= NEARBY_M || isDemo(r.site);   // demo campuses: always on show
+        const here = discHere !== null && discFocus === null && insideOutline(discHere.lat, discHere.lng, s.outline);
+        const dist = from === null ? null : (here ? 0 : haversineM(from.lat, from.lng, s.centre.lat, s.centre.lng));
+        return { site: s, here: here, dist: dist, kind: siteKind(s) };
     });
-    // nearest first when we know where you are; otherwise real live sites, then demo campuses, then coming soon
-    const group = function (r) { return !r.live ? 2 : (isDemo(r.site) ? 1 : 0); };
-    rows.sort(function (a, b) {
+    const byDist = function (a, b) {
         if (a.dist !== null && b.dist !== null && a.dist !== b.dist) {
             return a.dist - b.dist;
         }
-        if (group(a) !== group(b)) {
-            return group(a) - group(b);
-        }
         return a.site.name.localeCompare(b.site.name);
-    });
-    const rec = rows.find(function (r) { return r.live && r.dist !== null; }) || null;
+    };
+    rows.sort(byDist);
+    const rec = rows.find(function (r) { return r.kind !== "soon" && r.dist !== null && (r.dist <= NEARBY_M || discFocus); })
+        || rows.find(function (r) { return r.kind === "live"; }) || null;
 
-    if (discHere === null) {
-        loc.textContent = geoState === "denied" ? "Location is off, so we can't suggest the nearest site. Search or pick one." :
-                          (geoState === "unavailable" ? "This browser can't share location here. Search or pick a site." :
+    const counts = { live: 0, demo: 0, soon: 0 };
+    rows.forEach(function (r) { counts[r.kind] += 1; });
+    const stats = document.getElementById("discStats");
+    while (stats.firstChild) {
+        stats.removeChild(stats.firstChild);
+    }
+    [["live", counts.live + " live"], ["demo", counts.demo + " demo"], ["soon", counts.soon + " coming"]].forEach(function (p) {
+        if (counts[p[0]] > 0) {
+            h("span", "disc-stat " + p[0], p[1], stats);
+        }
+    });
+
+    if (discFocus !== null) {
+        loc.textContent = "Nearest ParkFind sites to " + discFocus.name + ".";
+    } else if (discHere === null) {
+        loc.textContent = geoState === "denied" ? "Location is off: pick a site, or search any place to see what's near it." :
+                          (geoState === "unavailable" ? "This browser can't share location here: pick or search a site." :
                            "Finding where you are...");
     } else {
         const inSite = rows.find(function (r) { return r.here; });
-        loc.textContent = inSite ? "You're at " + inSite.site.name + "." : "Sites within 5 km of you.";
+        loc.textContent = inSite ? "You're at " + inSite.site.name + "." : "Nearest first, from where you are.";
     }
-    if (rows.length === 0) {
-        h("div", "disc-loc", query !== "" ? "No ParkFind site matches that search yet." :
-                             "No ParkFind site within 5 km yet. Search to see others.", list);
-    }
-    rows.forEach(function (r) {
-        const b = h("button", "disc-row" + (r === rec ? " rec" : ""), undefined, list);
-        b.disabled = !r.live;
-        if (r === rec) {
-            h("div", "disc-rec", r.here ? "Recommended · you're here" : "Recommended · closest live site", b);
+
+    const groups = [["Recommended", rows.filter(function (r) { return r === rec; })],
+                    ["Live on ParkFind", rows.filter(function (r) { return r !== rec && r.kind === "live"; })],
+                    ["Demo campuses", rows.filter(function (r) { return r !== rec && r.kind === "demo"; })],
+                    ["Coming soon", rows.filter(function (r) { return r !== rec && r.kind === "soon"; })]];
+    groups.forEach(function (g) {
+        if (g[1].length === 0) {
+            return;
         }
-        h("div", "disc-name", r.site.name, b);
-        const sub = h("div", "disc-sub", undefined, b);
-        h("span", "disc-tag" + (r.live ? "" : " soon"), DISC_STATUS[r.site.status], sub);
-        const bits = [];
-        if (r.dist !== null) {
-            bits.push(r.here ? "You're here" : distanceText(r.dist));
-        }
-        if (r.site.site_id === PAGE_SITE) {
-            bits.push(pageSiteSummary());
-        } else if (isDemo(r.site)) {
-            bits.push("simulated data");
-        } else if (!r.live) {
-            bits.push("cameras not connected yet");
-        }
-        sub.appendChild(document.createTextNode(bits.join(" · ")));
-        b.addEventListener("click", function () {
-            enterSite(r.site);
+        h("div", "disc-h", g[0], list);
+        g[1].forEach(function (r) {
+            const b = h("button", "disc-row" + (r === rec ? " rec" : "") + (r.kind === "soon" ? " soon" : ""), undefined, list);
+            h("div", "disc-badge " + r.kind, "P", b);
+            const t = h("div", "disc-txt", undefined, b);
+            if (r === rec) {
+                h("div", "disc-rec", r.here ? "You're here" : (discFocus ? "Closest to " + discFocus.name : "Closest live site"), t);
+            }
+            h("div", "disc-name", r.site.name, t);
+            const bits = [];
+            if (r.dist !== null && !r.here) {
+                bits.push(distanceText(r.dist));
+            }
+            bits.push(siteLine(r.site));
+            h("div", "disc-sub", bits.join(" · "), t);
+            h("div", "disc-go", r.kind === "soon" ? "" : "›", b);
+            b.addEventListener("click", function () {
+                flyToSite(r.site);
+            });
         });
     });
-    drawDiscoveryMap(rec);
+    drawDiscoveryMap();
+    placeDoorPanel();
 }
 
-// The open map (Leaflet + OpenStreetMap). If the library can't load, the list above still works alone.
-function drawDiscoveryMap(rec) {
+// the panel starts under the card, whatever the card's height (the suggestions float over both)
+function placeDoorPanel() {
+    const card = document.querySelector(".disc-card"), panel = document.querySelector(".disc-panel");
+    if (card && panel) {
+        panel.style.top = window.innerWidth > 760 ? Math.round(card.getBoundingClientRect().bottom + 12) + "px" : "";
+    }
+}
+
+// The network map (Leaflet + OpenStreetMap): one pin per site, merged into one pin when they would overlap.
+function drawDiscoveryMap() {
     if (discSites.length === 0) {
         return;
     }
@@ -9748,24 +9848,22 @@ function drawDiscoveryMap(rec) {
     }
     if (discMap === null) {
         // a view before any layer: Leaflet can't draw (or later remove) a shape on a map with no view yet
-        const first = discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0];
-        discMap = L.map("discMap", { zoomControl: true }).setView([first.centre.lat, first.centre.lng], 14);
+        discMap = L.map("discMap", { zoomControl: false, worldCopyJump: true, minZoom: 3 }).setView([37.5, -96], 4);
+        L.control.zoom({ position: "bottomright" }).addTo(discMap);
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
         }).addTo(discMap);
         discSiteLayer = L.layerGroup().addTo(discMap);
         discLotLayer = L.layerGroup().addTo(discMap);
+        discMarks = L.layerGroup().addTo(discMap);
+        discMap.on("zoomend", drawSitePins);
     }
     discSiteLayer.clearLayers();
     discSites.forEach(function (s) {
-        const live = s.status !== "coming_soon";
-        const poly = L.polygon(s.outline, live ? { color: "#14532d", weight: 2, fillOpacity: 0.04 } :
-                                              { color: "#6b7280", weight: 2, dashArray: "6 6", fillOpacity: 0.08 });
-        poly.bindTooltip(s.name + (live ? "" : " · coming soon"));
-        poly.on("click", function () {
-            enterSite(s);
-        });
-        poly.addTo(discSiteLayer);
+        const k = siteKind(s);
+        L.polygon(s.outline, { color: k === "live" ? "#14532d" : (k === "demo" ? "#4f46e5" : "#6b7280"), weight: 2,
+                               dashArray: k === "soon" ? "6 6" : null, fillOpacity: 0.05, interactive: false })
+            .addTo(discSiteLayer);
     });
     discLotLayer.clearLayers();
     discLots.forEach(function (lot) {
@@ -9776,25 +9874,245 @@ function drawDiscoveryMap(rec) {
             .bindTooltip(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : ""))
             .addTo(discLotLayer);
     });
-    if (discDot !== null) {
-        discDot.remove();
-        discDot = null;
+    if (discYou !== null) {
+        discYou.remove();
+        discYou = null;
     }
     if (discHere !== null) {
-        discDot = L.circleMarker([discHere.lat, discHere.lng],
-                                 { radius: 7, color: "#ffffff", weight: 2, fillColor: "#1a73e8", fillOpacity: 1 })
-            .bindTooltip("You").addTo(discMap);
+        discYou = L.marker([discHere.lat, discHere.lng], { interactive: false, zIndexOffset: 2000,
+            icon: L.divIcon({ className: "sm-wrap", html: '<div class="sm-you"></div>', iconSize: [22, 22], iconAnchor: [11, 11] })
+        }).addTo(discMap);
     }
-    if (!discFramed && discSites.length > 0) {
-        // frame once: the recommended site (and you), else the page's own site; later moves are the driver's
-        const target = rec ? rec.site : (discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0]);
-        const bounds = L.latLngBounds(target.outline);
-        if (discHere !== null && (rec === null || rec.dist <= NEARBY_M)) {
-            bounds.extend([discHere.lat, discHere.lng]);
+    drawSitePins();
+    if (!discAllFramed) {
+        frameAllSites();
+        discAllFramed = true;
+    }
+}
+
+// why: zoomed out over a whole country, every site must still be one easy tap; sites closer than a pin's width
+//      merge into one pin ("3 sites") that zooms in when tapped.
+// boundary: markers only; greedy grouping on screen pixels at the current zoom, redone on every zoom.
+function drawSitePins() {
+    if (!discMap || !discMarks) {
+        return;
+    }
+    discMarks.clearLayers();
+    discSiteLayer.eachLayer(function (l) { l.setStyle({ opacity: discMap.getZoom() >= 11 ? 1 : 0, fillOpacity: discMap.getZoom() >= 11 ? 0.05 : 0 }); });
+    const groups = [];
+    discSites.forEach(function (s) {
+        const p = discMap.latLngToLayerPoint([s.centre.lat, s.centre.lng]);
+        // a pin is a wide pill growing to the right: pins closer than one pill's width and height would overlap
+        const g = groups.find(function (gg) { return Math.abs(gg.p.x - p.x) < 170 && Math.abs(gg.p.y - p.y) < 36; });
+        if (g) {
+            g.sites.push(s);
+        } else {
+            groups.push({ p: p, sites: [s] });
         }
-        discMap.fitBounds(bounds, { padding: [20, 20] });
-        discFramed = discHere !== null || geoState === "denied" || geoState === "unavailable";
+    });
+    groups.forEach(function (g) {
+        let html, at, onTap;
+        if (g.sites.length === 1) {
+            const s = g.sites[0], k = siteKind(s);
+            const note = s.site_id === PAGE_SITE ? pageSiteSummary().replace(/ now.*$/, "") : (k === "demo" ? "Demo" : (k === "soon" ? "Soon" : "Live"));
+            html = '<div class="sm ' + k + '"><span class="sm-p">P</span><b></b><i></i></div>';
+            at = [s.centre.lat, s.centre.lng];
+            onTap = function () { flyToSite(s); };
+            const mk = L.marker(at, { icon: L.divIcon({ className: "sm-wrap", html: html, iconSize: null, iconAnchor: [0, 0] }),
+                                      title: s.name, riseOnHover: true, keyboard: true });
+            mk.on("click", onTap);
+            mk.on("add", function () {
+                const el = mk.getElement();
+                el.querySelector("b").textContent = siteShort(s);
+                el.querySelector("i").textContent = note;
+            });
+            mk.addTo(discMarks);
+        } else {
+            const lat = g.sites.reduce(function (a, s) { return a + s.centre.lat; }, 0) / g.sites.length;
+            const lng = g.sites.reduce(function (a, s) { return a + s.centre.lng; }, 0) / g.sites.length;
+            const mk = L.marker([lat, lng], { icon: L.divIcon({ className: "sm-wrap", iconSize: null, iconAnchor: [0, 0],
+                html: '<div class="sm many"><span class="sm-p">' + g.sites.length + '</span><b></b><i>sites</i></div>' }),
+                title: g.sites.map(function (s) { return s.name; }).join(", "), riseOnHover: true });
+            mk.on("add", function () {
+                const live = g.sites.find(function (s) { return s.site_id === PAGE_SITE; }) || g.sites[0];
+                mk.getElement().querySelector("b").textContent = (live.site_id === PAGE_SITE ? "Stetson" : siteShort(live)) + " area";
+            });
+            mk.on("click", function () {
+                discMap.flyToBounds(L.latLngBounds(g.sites.map(function (s) { return [s.centre.lat, s.centre.lng]; })).pad(0.6),
+                                    doorPadding());
+            });
+            mk.addTo(discMarks);
+        }
+    });
+}
+
+function doorPadding() {
+    const wide = window.innerWidth > 760;
+    return { paddingTopLeft: wide ? [420, 40] : [20, 20], paddingBottomRight: wide ? [80, 40] : [20, 20], maxZoom: 15 };
+}
+
+function frameAllSites() {
+    if (!discMap || discSites.length === 0) {
+        return;
     }
+    const b = L.latLngBounds(discSites.map(function (s) { return [s.centre.lat, s.centre.lng]; }));
+    if (discHere !== null) {
+        b.extend([discHere.lat, discHere.lng]);
+    }
+    discMap.fitBounds(b.pad(0.15), Object.assign(doorPadding(), { maxZoom: 13 }));
+}
+
+// why: the account button lives in the page's header, which the front door covers; it moves onto the door and back.
+// boundary: moves the one #acct element (its menu and sign-in keep working); remembers where it came from.
+var acctHome = null;
+
+function raiseAccount(onDoor) {
+    const acct = document.getElementById("acct");
+    if (!acct) {
+        return;
+    }
+    if (acctHome === null) {
+        acctHome = { parent: acct.parentElement, next: acct.nextSibling };
+    }
+    if (onDoor) {
+        document.getElementById("disc").appendChild(acct);
+    } else if (acct.parentElement !== acctHome.parent) {
+        acctHome.parent.insertBefore(acct, acctHome.next);
+        if (typeof placePanels === "function") {
+            placePanels();
+        }
+    }
+}
+
+// tap a site: fly there first (so the jump across a country makes sense), then open it; coming soon only flies
+function flyToSite(site) {
+    hideSuggest();
+    if (!discMap) {
+        enterSite(site);
+        return;
+    }
+    const bounds = L.latLngBounds(site.outline);
+    if (site.status === "coming_soon") {
+        discMap.flyToBounds(bounds, Object.assign(doorPadding(), { duration: 1.2 }));
+        showToast(site.name, "Coming soon: this site has registered, but its cameras aren't connected yet.");
+        return;
+    }
+    let done = false;
+    const go = function () {
+        if (!done) {
+            done = true;
+            enterSite(site);
+        }
+    };
+    discMap.once("moveend", function () { setTimeout(go, 250); });
+    discMap.flyToBounds(bounds, Object.assign(doorPadding(), { duration: 1.2 }));
+    setTimeout(go, 2200);   // a fly that doesn't move (already there) never ends with moveend
+}
+
+// ---------- one search across the whole network ----------
+// why: a driver may know the site, a lot, a building, or only the place they're going; one box takes all four.
+// boundary: sites, lots, buildings and spots are matched here in the page; only a typed place (the last choice, or
+//           Enter with nothing else matching) goes to the map search (/geo/search), as the page's own search does.
+// ugly: lots and buildings are Stetson's; demo campuses repeat Stetson's layout, so their lots aren't listed again.
+var sgItems = [], sgOn = -1;
+
+function hideSuggest() {
+    document.getElementById("discSuggest").classList.add("hidden");
+    sgItems = [];
+    sgOn = -1;
+}
+
+function suggest() {
+    const box = document.getElementById("discSuggest");
+    const raw = document.getElementById("discSearch").value.trim();
+    const q = raw.toLowerCase();
+    while (box.firstChild) {
+        box.removeChild(box.firstChild);
+    }
+    sgItems = [];
+    sgOn = -1;
+    if (q === "") {
+        box.classList.add("hidden");
+        return;
+    }
+    const home = discSites.find(function (s) { return s.site_id === PAGE_SITE; });
+    const sites = discSites.filter(function (s) { return s.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 5)
+        .map(function (s) { return { ico: siteKind(s) === "demo" ? "demo" : "site", mark: "P", title: s.name, sub: siteLine(s),
+                                      go: function () { flyToSite(s); } }; });
+    const lots = home ? zones.filter(function (z) {
+        return lotName(z).toLowerCase().indexOf(q) >= 0 || z.id.indexOf(q) === 0;
+    }).slice(0, 5).map(function (z) {
+        const st = lotPinState(z);
+        return { ico: "lot", mark: "P", title: lotName(z), sub: (st ? st.label + " free · " : "") + home.name,
+                 go: function () { enterSite(home); openForLot(z); } };
+    }) : [];
+    const blds = home && typeof buildingNodes !== "undefined" ? buildingNodes.filter(function (e) {
+        return e.name.toLowerCase().indexOf(q) >= 0 || (e.short && e.short.toLowerCase() === q);
+    }).slice(0, 4).map(function (e) {
+        return { ico: "bld", mark: "🏛", title: e.name, sub: "Building · " + home.name + " · its closest lots",
+                 go: function () { enterSite(home); openForBuilding(e); } };
+    }) : [];
+    const want = raw.toUpperCase().replace(/[\\s:]+/g, " ");
+    const spot = home ? Object.keys(stalls).find(function (id) { return id.toUpperCase().replace(/[\\s:]+/g, " ") === want; }) : null;
+    const spots = spot ? [{ ico: "lot", mark: "#", title: spotName(spot), sub: lotName(stalls[spot].zone) + " · " + home.name,
+                            go: function () { enterSite(home); openForStall(spot); } }] : [];
+    const place = [{ ico: "place", mark: "📍", title: "Search places for “" + raw + "”",
+                     sub: "Any address, city or ZIP: see the ParkFind sites nearest to it",
+                     go: function () { searchPlace(raw); } }];
+    [["ParkFind sites", sites], ["Spots", spots], ["Lots", lots], ["Buildings", blds], ["Anywhere", place]].forEach(function (g) {
+        if (g[1].length === 0) {
+            return;
+        }
+        h("div", "sg-h", g[0], box);
+        g[1].forEach(function (it) {
+            const b = h("button", "sg", undefined, box);
+            b.setAttribute("role", "option");
+            h("span", "sg-ico " + it.ico, it.mark, b);
+            const t = h("span", "sg-t", undefined, b);
+            h("b", undefined, it.title, t);
+            h("span", undefined, it.sub, t);
+            b.addEventListener("mousedown", function (ev) { ev.preventDefault(); });   // keep the box open until the click lands
+            b.addEventListener("click", function () { hideSuggest(); it.go(); });
+            it.node = b;
+            sgItems.push(it);
+        });
+    });
+    box.classList.remove("hidden");
+}
+
+function markSuggest(i) {
+    sgOn = Math.max(0, Math.min(sgItems.length - 1, i));
+    sgItems.forEach(function (it, k) { it.node.classList.toggle("on", k === sgOn); });
+    if (sgItems[sgOn]) {
+        sgItems[sgOn].node.scrollIntoView({ block: "nearest" });
+    }
+}
+
+// a place anywhere: the map flies there and the list re-sorts by distance from it (the text goes to the map search;
+// this device's location never does)
+function searchPlace(text) {
+    document.getElementById("discLoc").textContent = "Looking up " + text + "...";
+    fetchJson("/geo/search?q=" + encodeURIComponent(text)).then(function (results) {
+        const hit = Array.isArray(results) ? results[0] : null;
+        if (!hit) {
+            document.getElementById("discLoc").textContent = "We couldn't find " + text + ". Try a city, address or ZIP code.";
+            return;
+        }
+        const name = (hit.display_name || text).split(",").slice(0, 2).join(",").trim();
+        discFocus = { lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), name: name };
+        if (discMap) {
+            if (discPlaceMark) {
+                discPlaceMark.remove();
+            }
+            discPlaceMark = L.marker([discFocus.lat, discFocus.lng], { interactive: false, zIndexOffset: 1500,
+                icon: L.divIcon({ className: "sm-wrap", html: '<div class="sm-place">📍</div>', iconSize: [0, 0] }) })
+                .addTo(discMap);
+            discMap.flyTo([discFocus.lat, discFocus.lng], 10, { duration: 1.2 });
+        }
+        renderDiscovery();
+    }).catch(function () {
+        document.getElementById("discLoc").textContent = "Place search isn't reachable right now; sites and lots still are.";
+    });
 }
 
 // why: tapping a live site is the hand-off from the front door to Parkview, the loop drivers already know.
@@ -9818,16 +10136,22 @@ function enterSite(site) {
                              "how ParkFind runs at any site. Nothing here is a real lot.");
     }
     discOpen = false;
+    hideSuggest();
+    document.body.classList.remove("door-open");
     document.getElementById("disc").classList.add("off");
+    raiseAccount(false);
     maybeOpenNearest();   // on campus with live data: the closest lot with room opens by itself, as before
 }
 
 function openDiscovery() {
     discOpen = true;
+    document.body.classList.add("door-open");
     document.getElementById("disc").classList.remove("off");
+    raiseAccount(true);
     renderDiscovery();
     if (discMap !== null) {
         discMap.invalidateSize();
+        frameAllSites();   // "All sites" means all of them: the whole network in view
     }
 }
 
@@ -9864,7 +10188,29 @@ function loadSites() {
     });
 }
 
-document.getElementById("discSearch").addEventListener("input", renderDiscovery);
+document.body.classList.add("door-open");   // the account button moves onto the front door while it shows
+raiseAccount(true);
+document.getElementById("discSearch").addEventListener("input", suggest);
+document.getElementById("discSearch").addEventListener("focus", suggest);
+document.getElementById("discSearch").addEventListener("blur", function () { setTimeout(hideSuggest, 150); });
+document.getElementById("discSearch").addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        markSuggest(sgOn + (ev.key === "ArrowDown" ? 1 : -1));
+    } else if (ev.key === "Enter") {
+        const it = sgItems[sgOn >= 0 ? sgOn : 0];
+        const text = ev.target.value.trim();
+        hideSuggest();
+        if (it) {
+            it.go();
+        } else if (text !== "") {
+            searchPlace(text);
+        }
+    } else if (ev.key === "Escape") {
+        hideSuggest();
+    }
+});
+window.addEventListener("resize", placeDoorPanel);
 document.getElementById("sitesBtn").addEventListener("click", openDiscovery);
 
 // why: the header grows when the filters wrap or the account name is long; the panel and "All sites" must follow.

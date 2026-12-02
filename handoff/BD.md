@@ -586,3 +586,13 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
   note: Java caps one text block at 64 KB; the front door and demo code moved to their own part (partSites).
   checked: six test files pass, score_day PASS; page at 1440x900 and phone: demo drive moves the car, Austin opens
            with its pins in Austin, all filters visible, no page errors.
+
+2026-12-02 · front door redesigned: the whole network on one map
+  - opens (and "All sites" returns) on every site in view; one pill pin per site (live green with free count, demo
+    indigo, coming soon grey), pins that would overlap merge into "N sites" that zooms in; tapping flies, then opens.
+  - one search: sites, Stetson lots, buildings, spots, and "Search places" (any city/address through /geo/search,
+    then the list sorts by distance from that place; this device's location is never sent).
+  - list grouped: Recommended, Live on ParkFind, Demo campuses, Coming soon; counts in the card header.
+  - Sign in moves onto the front door (the #acct element itself) and back when a site opens.
+  checked: desktop 1440x900 and phone 390x844: pins, merge, search (lot, building, place), Austin pin at US zoom
+           opens the demo campus, account reachable, no page errors.

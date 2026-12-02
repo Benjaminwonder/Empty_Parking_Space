@@ -130,11 +130,13 @@ page asks for fresh status every five seconds.
 To freeze the morning at one moment instead, start the server with
 `--now 2026-09-21T08:15:00-04:00 --speed 0`.
 
-The page opens on the front door: every ParkFind site (from `sites/*/site.json`), nearest first,
-on an open map (Leaflet + OpenStreetMap; the tiles need internet). Your location stays in the page:
-distances and "am I inside this site?" are worked out there and never sent. Inside Stetson it
-recommends Stetson; the test sites show as "coming soon" and can't be opened yet; search finds sites
-further than 5 km. Tap Stetson to open its campus view below, and **All sites** to go back.
+The page opens on the front door: the whole ParkFind network on one open map (Leaflet + OpenStreetMap; the
+tiles need internet). Every site has a pin you can tap even with the whole country in view; sites that would
+overlap merge into one pin ("4 sites") that zooms in when tapped. One search box covers every site, every
+Stetson lot, building and spot (e.g. "Sage B-04"), and, as the last choice, any place: pick a city or address
+and the list re-sorts by the ParkFind sites nearest to it. Your location stays in the page: distances and
+"am I inside this site?" are worked out there and never sent. Sign in sits top right here too. Tap a live site
+and the map flies there and opens its campus view; **All sites** brings you back to the whole network.
 
 **Demo campuses.** The front door also lists five demo campuses (Austin, Boulder, Atlanta, Pittsburgh,
 Seattle). Each is Stetson's layout moved to that city's centre and runs on Stetson's simulated day, so a demo
