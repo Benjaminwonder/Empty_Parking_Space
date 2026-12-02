@@ -23,9 +23,11 @@ from parkfind.demo import DemoBook
 from parkfind.forecast import Forecaster, lot_counts
 from parkfind.confirmations import LabelLog
 from parkfind.lastseen import load_layout, read_feed, status
-from parkfind import sites_standin
+from parkfind import registry as sites
+from parkfind.registry import RegistryError
 
 SITES_DIR = Path(__file__).resolve().parent.parent / "sites"
+SITES_CACHE_S = 60   # the directory changes only when a site joins; phones may keep it a minute
 
 
 _FEED_CACHE = {"key": None, "times": [], "events": [], "rejected": 0}
@@ -101,7 +103,7 @@ def build_view(run, layout, clock, book, vehicle_class, driver_id, lot_id=None, 
 PAGE_ORIGIN = "http://localhost:8085"
 
 
-def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=None, labels=None):
+def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=None, labels=None, site_registry=None):
     """
     why: Bind the selected feed, layout, clock, claim book and driver reports to each HTTP request.
     boundary: GET /view (SK-VIEW); POST /claim, /release, /parked, /taken (SK-CLAIM); POST /report (SK-REPORT);
@@ -109,15 +111,22 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
     ugly: a bad vehicle_class or lot_id is a 400, never a guess at what was meant.
     """
 
+    known_sites = site_registry if site_registry is not None else {}
+
     class ParkFindHandler(BaseHTTPRequestHandler):
-        def _send_json(self, code, body):
+        def _send_json(self, code, body, cache_s=None):
             payload = json.dumps(body).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Access-Control-Allow-Origin", PAGE_ORIGIN)
+            if cache_s:
+                self.send_header("Cache-Control", f"public, max-age={cache_s}")
             self.end_headers()
             self.wfile.write(payload)
+
+        def _not_found(self):
+            self._send_json(404, {"code": "not_found", "message": f"Nothing at {urlsplit(self.path).path}."})
 
         def do_OPTIONS(self):
             """
@@ -218,30 +227,31 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
                     return
                 self._send_json(200, {"report": ev.to_json()})
             else:
-                self.send_error(404, "Not found")
+                self._not_found()
 
         def do_GET(self):
             """
             why: Serve a fresh parking snapshot when the frontend requests it.
-            boundary: /view returns SK-VIEW and /sites the site directory (stand-in); other paths return 404.
-            ugly: Browser clients require CORS headers from their own origin.
+            boundary: /view returns SK-VIEW; /sites the directory (SK-SITE cards); /sites/<id>/package and
+                      /sites/<id>/roads one site's files. Every error is JSON with a code; other paths 404.
+            ugly: Browser clients require CORS headers from their own origin. The directory never needs the
+                  driver's location: the phone sorts the cards by distance itself.
             """
             request = urlsplit(self.path)
 
-            if request.path == "/sites":   # stand-in directory for the demo; DI's S1-DI-2 replaces it
-                self._send_json(200, sites_standin.load_cards(SITES_DIR))
+            if request.path == "/sites":
+                self._send_json(200, sites.directory(known_sites), cache_s=SITES_CACHE_S)
                 return
 
-            if request.path.startswith("/sites/") and request.path.endswith("/package"):
-                package = sites_standin.load_package(SITES_DIR, request.path[len("/sites/"):-len("/package")])
-                if package is None:
-                    self.send_error(404, "No such live site")
-                    return
-                self._send_json(200, package)
+            parts = request.path.strip("/").split("/")
+            if len(parts) == 3 and parts[0] == "sites" and parts[2] in ("package", "roads"):
+                serve = sites.package if parts[2] == "package" else sites.roads
+                code, body = serve(known_sites, parts[1])
+                self._send_json(code, body, cache_s=SITES_CACHE_S if code == 200 else None)
                 return
 
             if request.path != "/view":
-                self.send_error(404, "Not found")
+                self._not_found()
                 return
 
             params = parse_qs(request.query)
@@ -253,7 +263,7 @@ def make_handler(run, layout, clock, book, reports=None, demo=None, forecaster=N
                 view = build_view(run, layout, clock, book, vehicle_class, driver_id, lot_id, reports, demo, forecaster,
                                   labels)
             except ValueError as problem:  # unknown vehicle_class or lot_id: the caller's mistake, not ours
-                self.send_error(400, str(problem))
+                self._send_json(400, {"code": "bad_request", "message": str(problem)})
                 return
             self._send_json(200, view)
 
@@ -292,12 +302,24 @@ def main():
                         help="replay start, e.g. 2026-09-21T08:15:00-04:00 (default: the feed's first report)")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--sites", type=Path, default=SITES_DIR,
+                        help="folder of site packages (sites/<site_id>/site.json); default: sites/ in the repo")
     parser.add_argument("--demo", action="store_true",
                         help="replaying a recording for a demo: allow the watcher's own demo car (POST /demo/park)")
     args = parser.parse_args()
 
     # campus.json is found next to the package, so the server starts from any folder.
     layout = load_layout()
+
+    # Every site package is checked before anything is served: a bad one stops the server, naming file and field.
+    try:
+        site_registry = sites.load_sites(args.sites)
+    except RegistryError as problem:
+        raise SystemExit(f"ParkFind server not started: {problem}")
+    for site_id, site in site_registry.items():
+        for note in site["notes"]:
+            print(f"note: sites/{site_id}/site.json: {note}", flush=True)
+    print(f"Sites: {len(site_registry)} ({', '.join(sorted(site_registry)) or 'none'})", flush=True)
 
     # Without --now, replay from the feed's first report. The wall clock would make a
     # recorded morning look hours or days old, so every stall would read unknown.
@@ -315,7 +337,7 @@ def main():
     labels = LabelLog(args.run / "labels.jsonl", graded)
     handler = make_handler(args.run, layout, clock, ClaimBook(labels), ReportBook(),
                            (DemoBook(), args.speed) if args.demo else None,
-                           Forecaster(lambda t: current_status(args.run, layout, t)), labels)
+                           Forecaster(lambda t: current_status(args.run, layout, t)), labels, site_registry)
 
     server = ThreadingHTTPServer(("localhost", args.port), handler)
 
