@@ -9680,9 +9680,14 @@ function renderDiscovery() {
         }
         return r.dist === null || r.dist <= NEARBY_M || isDemo(r.site);   // demo campuses: always on show
     });
+    // nearest first when we know where you are; otherwise real live sites, then demo campuses, then coming soon
+    const group = function (r) { return !r.live ? 2 : (isDemo(r.site) ? 1 : 0); };
     rows.sort(function (a, b) {
         if (a.dist !== null && b.dist !== null && a.dist !== b.dist) {
             return a.dist - b.dist;
+        }
+        if (group(a) !== group(b)) {
+            return group(a) - group(b);
         }
         return a.site.name.localeCompare(b.site.name);
     });
@@ -9845,9 +9850,14 @@ function loadSites() {
         });
     }).catch(function () {
         // no directory: say so, and let the driver straight into the one site this page knows
-        document.getElementById("discLoc").textContent = "Can't reach the site list right now.";
+        document.getElementById("discLoc").textContent = "Can't reach the site list right now. Trying again...";
+        setTimeout(loadSites, 5000);   // the data server may still be starting: the list fills in when it answers
         discSites = [];
-        const b = h("button", "disc-row", "Open Stetson University anyway", document.getElementById("discList"));
+        const list = document.getElementById("discList");
+        while (list.firstChild) {
+            list.removeChild(list.firstChild);
+        }
+        const b = h("button", "disc-row", "Open Stetson University anyway", list);
         b.addEventListener("click", function () {
             enterSite({ site_id: PAGE_SITE, status: "named", name: "Stetson University" });
         });
