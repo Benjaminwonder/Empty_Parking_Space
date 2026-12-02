@@ -20,3 +20,6 @@ Redid the layout of the website itself with a nonboardered map as the background
 
 11-30-26
 added the interactive map with address tracking to anywhere in the United States, an flexiable outline is created and covered over the map making it interactive allowing you to click any building and it finds out what is the closest parking lot and takes you to it.
+
+12-1-26
+Removing the outline feature over the map because of it not being optimal, removed it with making the map interactive itself and allowing any click to be a pin and it uses that pin address to instantly search of nearby parking lots. Fixed routing itself to follow roads and actually be used to navigate someone.
