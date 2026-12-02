@@ -266,7 +266,7 @@ class Stack:
         env = dict(os.environ)
         if self.phone_store is not None:
             env.update(PARKFIND_HTTPS=str(self.phone_store), PARKFIND_HTTPS_PASS=PHONE_PASS)
-        self.page = subprocess.Popen(["java", "--source", "17", "WebPage"], cwd=HERE, env=env,
+                self.page = subprocess.Popen(["java", "--source", "17", "src/parkfind/WebPage.java"], cwd=HERE, env=env,
                                      stdout=log.open("w", encoding="utf-8"), stderr=subprocess.STDOUT)
         wait_until_up(PAGE_URL, 90, self.page, "The page", log)
 
