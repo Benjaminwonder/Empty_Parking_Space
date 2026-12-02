@@ -35,3 +35,11 @@ Removing the outline feature over the map because of it not being optimal, remov
   /geo/reverse send a driver's position to public OSRM and Nominatim through the page server. Our rule so far is
   that location never leaves the phone; options: start routes from the lot entrance side, round the start to a
   coarse grid, or keep routing on the phone. Let's decide together.
+
+2026-12-02 · from BD: changes to your page on branch demo (please review)
+  - .zoom, .map-legend, .closeup get z-index 10: they were under the street map layer, so nobody saw them.
+  - + / - / Fit now zoom the street map (streetZoom); new ◎ button (goToMe); your blue dot is tappable (goToMe).
+  - the demo car and the road ahead are drawn on the street map (demoCarOnMap); the map follows it until dragged.
+  - filters wrap instead of scrolling sideways; .side-col's top follows the header (placePanels).
+  - demo campuses: SITE_SHIFT in picToGeo/geoToPic; moveCampusTo moves live pins and frames the new place.
+  - the front door and the demo code now live in partSites (part3 had passed Java's 64 KB limit for one string).

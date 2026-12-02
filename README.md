@@ -136,6 +136,15 @@ distances and "am I inside this site?" are worked out there and never sent. Insi
 recommends Stetson; the test sites show as "coming soon" and can't be opened yet; search finds sites
 further than 5 km. Tap Stetson to open its campus view below, and **All sites** to go back.
 
+**Demo campuses.** The front door also lists five demo campuses (Austin, Boulder, Atlanta, Pittsburgh,
+Seattle). Each is Stetson's layout moved to that city's centre and runs on Stetson's simulated day, so a demo
+can show ParkFind working anywhere. They are labelled "Demo" everywhere and are not real sites. Rebuild them
+with `python tools/demo_sites.py`.
+
+**On the map:** ◎ (above + / −) or a tap on your blue dot brings the map back to you; during a demo drive it
+follows the car. Start a demo drive from a claimed spot with "Drive there (demo)" (needs `run.py`, which
+starts the server with `--demo`).
+
 **Sign in** (top right) is optional: create an account with an email and a password of 8+ characters,
 and ParkFind remembers your name and permit. Passwords are stored only as salted hashes
 (PBKDF2-SHA256) in `out/accounts/accounts.json`, which is never committed. Everything works signed out.

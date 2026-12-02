@@ -3428,13 +3428,26 @@ button, input, select { font-family: inherit; }
     .disc-panel { width: auto; flex: 1; border-left: none; border-top: 1px solid #ddd; padding: 12px 16px; }
 }
 .toast { z-index: 3100; }   /* a message must show above the front door too */
-/* on the desktop design the header is see-through bubbles, so "All sites" is its own bubble, bottom-left,
-   where nothing else floats; on phones it stays in the header row */
+/* desktop: every filter shows (they wrap), the panel starts under the header whatever its height,
+   and "All sites" sits next to Sign in. Phones: "All sites" joins the header's first row. */
 @media (min-width: 901px) {
-    .sites-btn { position: fixed; left: 16px; bottom: 16px; z-index: 16; pointer-events: auto; height: 46px;
-                 padding: 0 18px; border: 2px solid var(--line); border-radius: 999px; background: #ffffff;
-                 box-shadow: var(--shadow-md); font-weight: 600; font-size: 14px; }
+    .topbar { height: auto; }
+    .topbar .chips { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+    .sites-btn { position: fixed; top: 16px; right: 136px; z-index: 21; height: 42px; padding: 0 16px;
+                 border: 1.5px solid var(--line); border-radius: 999px; background: #ffffff;
+                 box-shadow: var(--shadow-md); font-weight: 600; font-size: 14px; pointer-events: auto; }
 }
+@media (max-width: 900px) {
+    .top-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "logo sites acct" "search search search" "updated updated updated"; }
+    .topbar .chips { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+    .sites-btn { grid-area: sites; height: 38px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 999px;
+                 background: #ffffff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+}
+/* the street map is its own layer (z-index 1): the zoom buttons, colour key and close-up must sit above it,
+   or they are there but unseen */
+.zoom, .map-legend, .closeup { z-index: 10; }
+.demo-car span { font-size: 26px; line-height: 34px; display: block; text-align: center;
+                 filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
 
 </style>
 </head>
@@ -3502,6 +3515,7 @@ button, input, select { font-family: inherit; }
         </div>
 
         <div class="zoom">
+            <button class="zbtn" id="zme" title="Go to my location" aria-label="Go to my location">&#9678;</button>
             <button class="zbtn" id="zin">+</button>
             <button class="zbtn" id="zout">&minus;</button>
             <button class="zbtn small" id="zfit">Fit</button>
@@ -3736,7 +3750,13 @@ const GEO = { lat0: 29.0355, lon0: -81.2995,
               A: [[1.80372, 0.00531], [0.05338, -1.81864], [-730.5595, 774.4908]] };
 const M_PER_UNIT = 1.81;   // one picture unit is about 1.81 m on the ground
 
+// A demo campus is Stetson's drawing moved to another city: one shift, applied both ways, moves every pin,
+// outline, route and the demo car together. Stetson itself is shift 0. Real sites get their own layouts in S2.
+var SITE_SHIFT = { lat: 0, lon: 0 };
+
 function geoToPic(lat, lon) {
+    lat -= SITE_SHIFT.lat;
+    lon -= SITE_SHIFT.lon;
     const mx = (lon - GEO.lon0) * Math.cos(GEO.lat0 * Math.PI / 180) * 111320 - GEO.A[2][0];
     const my = (lat - GEO.lat0) * 110574 - GEO.A[2][1];
     const a = GEO.A[0][0], b = GEO.A[1][0], c = GEO.A[0][1], d = GEO.A[1][1];
@@ -6915,6 +6935,7 @@ function startDemoDrive() {
         route = { id: myClaim.stall_id, started: true, auto: false };
     }
     route.started = true;
+    demoFollow = true;
     requestAnimationFrame(demoStep);
 }
 
@@ -6948,12 +6969,14 @@ function demoStep(t) {
         drawMe();
         drawMapRoute();
         renderTripCard();
+        demoCarOnMap();
     }
     if (d >= demoDrive.total) {
         demoDrive = null;
         demoParked = true;
         drawMe();
         drawMapRoute();
+        demoCarOnMap();
         postClaim("/demo/park", function (res) {
             if (res.ok && res.body.result === "slow") {
                 showToast("You've arrived", res.body.message);
@@ -6982,6 +7005,7 @@ function stopDemo() {
         renderMeCard();
         drawCloseup();
     }
+    demoCarOnMap();
 }
 
 // ---------- one extension for a driver visibly on the way ----------
@@ -7481,6 +7505,11 @@ function fit() {
 
 window.addEventListener("resize", fit);
 
+document.getElementById("zme").addEventListener("click", goToMe);
+document.getElementById("zin").addEventListener("click", function () { streetZoom("in"); });
+document.getElementById("zout").addEventListener("click", function () { streetZoom("out"); });
+document.getElementById("zfit").addEventListener("click", function () { streetZoom("fit"); });
+
 document.getElementById("zin").addEventListener("click", function () {
     zoom = Math.min(2.5, zoom + 0.25);
     applyZoom();
@@ -7534,273 +7563,6 @@ document.addEventListener("keydown", function (ev) {
         closeWindow();
     }
 });
-
-// ---------- the front door: which ParkFind site? (DK's S1 cards, built in BD's lane for the demo) ----------
-// The driver's journey starts here: every site we know, nearest first; a live one opens Parkview (this page).
-// Location never leaves the page: distance and "am I inside this site?" are computed here, never sent.
-const SITES_URL = SK_VIEW_URL.replace("/view", "/sites");
-const NEARBY_M = 5000;           // sites within 5 km are suggested; the rest appear only when searched
-const PAGE_SITE = "stetson";     // the one site this page's Parkview draws (campus.json) until S2
-const DISC_STATUS = { named: "Live", counts: "Counts only", coming_soon: "Coming soon" };
-let discOpen = true;
-let discSites = [];
-let discHere = null;             // { lat, lng, acc } from this device's location, or null
-let discMap = null, discSiteLayer = null, discLotLayer = null, discDot = null, discFramed = false;
-let discLots = [];               // the live site's lot outlines, from its package
-let discAskedLeaflet = false;    // the front door asked the page to load Leaflet once
-
-// why: "how far is that site?" on a round Earth, for sites tens of km apart (the flat GEO step is campus-only).
-// boundary: pure arithmetic on degrees; metres out.
-// ugly: straight-line distance, not driving distance; good enough to rank sites, never shown as a drive time.
-function haversineM(lat1, lng1, lat2, lng2) {
-    const R = 6371000, rad = Math.PI / 180;
-    const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
-}
-
-// Ray casting, the same test as tools/geo_export.py: count crossings walking east; odd means inside.
-function insideOutline(lat, lng, outline) {
-    let inside = false;
-    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-        const a = outline[i], b = outline[j];
-        if ((a[0] > lat) !== (b[0] > lat)) {
-            const crossLng = a[1] + (lat - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
-            if (lng < crossLng) {
-                inside = !inside;
-            }
-        }
-    }
-    return inside;
-}
-
-function discoveryFix(lat, lng, acc) {
-    discHere = { lat: lat, lng: lng, acc: acc };
-    if (discOpen) {
-        renderDiscovery();
-    }
-}
-
-function distanceText(m) {
-    return m < 950 ? Math.round(m / 10) * 10 + " m away" : (m / 1000).toFixed(m < 9500 ? 1 : 0) + " km away";
-}
-
-// The live site's own count, from the same verdicts as its pins, so the door and Parkview never disagree.
-// Lots with no data yet or data too old are not added to "free": they are counted as not up to date.
-function pageSiteSummary() {
-    if (!liveOk) {
-        return "Connecting to live data...";
-    }
-    let free = 0, unsure = 0;
-    zones.forEach(function (z) {
-        const st = lotPinState(z);
-        if (st === null) {
-            return;
-        }
-        if (st.cls === "p-unsure") {
-            unsure += 1;
-        } else {
-            free += st.free;
-        }
-    });
-    return free + " spots free now" + (unsure > 0 ? " · " + unsure + " lot" + (unsure > 1 ? "s" : "") +
-                                                    " not up to date" : "");
-}
-
-// why: the first screen: which sites are near, which one we recommend, and which are not live yet.
-// boundary: reads discSites (the directory), discHere (this device) and the live site's verdicts; draws only.
-// ugly: no location (denied, or no HTTPS) means no "nearest": every site is listed and search still works;
-//       a coming_soon site is listed but can't be opened, since it has no data to show.
-function renderDiscovery() {
-    const list = document.getElementById("discList");
-    const loc = document.getElementById("discLoc");
-    const query = document.getElementById("discSearch").value.trim().toLowerCase();
-    while (list.firstChild) {
-        list.removeChild(list.firstChild);
-    }
-    const rows = discSites.map(function (s) {
-        const here = discHere !== null && insideOutline(discHere.lat, discHere.lng, s.outline);
-        const dist = discHere === null ? null : (here ? 0 : haversineM(discHere.lat, discHere.lng, s.centre.lat, s.centre.lng));
-        return { site: s, here: here, dist: dist, live: s.status !== "coming_soon" };
-    }).filter(function (r) {
-        if (query !== "") {
-            return r.site.name.toLowerCase().indexOf(query) >= 0;
-        }
-        return r.dist === null || r.dist <= NEARBY_M;
-    });
-    rows.sort(function (a, b) {
-        if (a.dist !== null && b.dist !== null && a.dist !== b.dist) {
-            return a.dist - b.dist;
-        }
-        return a.site.name.localeCompare(b.site.name);
-    });
-    const rec = rows.find(function (r) { return r.live && r.dist !== null; }) || null;
-
-    if (discHere === null) {
-        loc.textContent = geoState === "denied" ? "Location is off, so we can't suggest the nearest site. Search or pick one." :
-                          (geoState === "unavailable" ? "This browser can't share location here. Search or pick a site." :
-                           "Finding where you are...");
-    } else {
-        const inSite = rows.find(function (r) { return r.here; });
-        loc.textContent = inSite ? "You're at " + inSite.site.name + "." : "Sites within 5 km of you.";
-    }
-    if (rows.length === 0) {
-        h("div", "disc-loc", query !== "" ? "No ParkFind site matches that search yet." :
-                             "No ParkFind site within 5 km yet. Search to see others.", list);
-    }
-    rows.forEach(function (r) {
-        const b = h("button", "disc-row" + (r === rec ? " rec" : ""), undefined, list);
-        b.disabled = !r.live;
-        if (r === rec) {
-            h("div", "disc-rec", r.here ? "Recommended · you're here" : "Recommended · closest live site", b);
-        }
-        h("div", "disc-name", r.site.name, b);
-        const sub = h("div", "disc-sub", undefined, b);
-        h("span", "disc-tag" + (r.live ? "" : " soon"), DISC_STATUS[r.site.status], sub);
-        const bits = [];
-        if (r.dist !== null) {
-            bits.push(r.here ? "You're here" : distanceText(r.dist));
-        }
-        if (r.site.site_id === PAGE_SITE) {
-            bits.push(pageSiteSummary());
-        } else if (!r.live) {
-            bits.push("cameras not connected yet");
-        }
-        sub.appendChild(document.createTextNode(bits.join(" · ")));
-        b.addEventListener("click", function () {
-            enterSite(r.site);
-        });
-    });
-    drawDiscoveryMap(rec);
-}
-
-// The open map (Leaflet + OpenStreetMap). If the library can't load, the list above still works alone.
-function drawDiscoveryMap(rec) {
-    if (discSites.length === 0) {
-        return;
-    }
-    if (!window.L) {
-        // the page loads Leaflet itself (loadLeaflet, with spare copies); the front door asks for it and waits
-        if (typeof loadLeaflet === "function" && !discAskedLeaflet) {
-            discAskedLeaflet = true;
-            loadLeaflet().then(function () { renderDiscovery(); }).catch(function () {});
-        }
-        return;
-    }
-    if (discMap === null) {
-        // a view before any layer: Leaflet can't draw (or later remove) a shape on a map with no view yet
-        const first = discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0];
-        discMap = L.map("discMap", { zoomControl: true }).setView([first.centre.lat, first.centre.lng], 14);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
-        }).addTo(discMap);
-        discSiteLayer = L.layerGroup().addTo(discMap);
-        discLotLayer = L.layerGroup().addTo(discMap);
-    }
-    discSiteLayer.clearLayers();
-    discSites.forEach(function (s) {
-        const live = s.status !== "coming_soon";
-        const poly = L.polygon(s.outline, live ? { color: "#14532d", weight: 2, fillOpacity: 0.04 } :
-                                              { color: "#6b7280", weight: 2, dashArray: "6 6", fillOpacity: 0.08 });
-        poly.bindTooltip(s.name + (live ? "" : " · coming soon"));
-        poly.on("click", function () {
-            enterSite(s);
-        });
-        poly.addTo(discSiteLayer);
-    });
-    discLotLayer.clearLayers();
-    discLots.forEach(function (lot) {
-        const z = zones.find(function (zz) { return zz.id === lot.lot_id; });
-        const st = z ? lotPinState(z) : null;
-        const colour = st === null || !liveOk ? PIN_HEX["p-unsure"] : PIN_HEX[st.cls];
-        L.polygon(lot.outline, { color: colour, weight: 1, fillColor: colour, fillOpacity: 0.6 })
-            .bindTooltip(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : ""))
-            .addTo(discLotLayer);
-    });
-    if (discDot !== null) {
-        discDot.remove();
-        discDot = null;
-    }
-    if (discHere !== null) {
-        discDot = L.circleMarker([discHere.lat, discHere.lng],
-                                 { radius: 7, color: "#ffffff", weight: 2, fillColor: "#1a73e8", fillOpacity: 1 })
-            .bindTooltip("You").addTo(discMap);
-    }
-    if (!discFramed && discSites.length > 0) {
-        // frame once: the recommended site (and you), else the page's own site; later moves are the driver's
-        const target = rec ? rec.site : (discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0]);
-        const bounds = L.latLngBounds(target.outline);
-        if (discHere !== null && (rec === null || rec.dist <= NEARBY_M)) {
-            bounds.extend([discHere.lat, discHere.lng]);
-        }
-        discMap.fitBounds(bounds, { padding: [20, 20] });
-        discFramed = discHere !== null || geoState === "denied" || geoState === "unavailable";
-    }
-}
-
-// why: tapping a live site is the hand-off from the front door to Parkview, the loop drivers already know.
-// boundary: hides the front door; Parkview below was drawn from campus.json all along.
-// ugly: only PAGE_SITE has a Parkview on this page until S2; another live site says so instead of opening the wrong one.
-function enterSite(site) {
-    if (site.status === "coming_soon") {
-        return;
-    }
-    if (site.site_id !== PAGE_SITE) {
-        showToast(site.name, "This site's live view isn't on this page yet.");
-        return;
-    }
-    discOpen = false;
-    document.getElementById("disc").classList.add("off");
-    maybeOpenNearest();   // on campus with live data: the closest lot with room opens by itself, as before
-}
-
-function openDiscovery() {
-    discOpen = true;
-    document.getElementById("disc").classList.remove("off");
-    renderDiscovery();
-    if (discMap !== null) {
-        discMap.invalidateSize();
-    }
-}
-
-function loadSites() {
-    fetch(SITES_URL).then(function (r) {
-        if (!r.ok) {
-            throw new Error("bad sites " + r.status);
-        }
-        return r.json();
-    }).then(function (d) {
-        discSites = d.sites || [];
-        renderDiscovery();
-        discSites.filter(function (s) { return s.site_id === PAGE_SITE; }).forEach(function (s) {
-            fetch(SITES_URL + "/" + encodeURIComponent(s.site_id) + "/package").then(function (r) {
-                return r.ok ? r.json() : { lots: [] };
-            }).then(function (p) {
-                discLots = p.lots || [];
-                renderDiscovery();
-            }).catch(function () {});
-        });
-    }).catch(function () {
-        // no directory: say so, and let the driver straight into the one site this page knows
-        document.getElementById("discLoc").textContent = "Can't reach the site list right now.";
-        discSites = [];
-        const b = h("button", "disc-row", "Open Stetson University anyway", document.getElementById("discList"));
-        b.addEventListener("click", function () {
-            enterSite({ site_id: PAGE_SITE, status: "named", name: "Stetson University" });
-        });
-    });
-}
-
-document.getElementById("discSearch").addEventListener("input", renderDiscovery);
-document.getElementById("sitesBtn").addEventListener("click", openDiscovery);
-setInterval(function () {
-    if (discOpen && discSites.length > 0) {
-        renderDiscovery();   // live counts and colours follow the 5-second status poll
-    }
-}, 5000);
-loadSites();
-
 
 fit();
 showHelp();
@@ -8743,7 +8505,8 @@ function startBackgroundLocation() {
                 userRing = L.circle(ll, { radius: userLatLng.acc, color: "#1a73e8", weight: 1, opacity: 0.4,
                                           fillColor: "#1a73e8", fillOpacity: 0.12, interactive: false }).addTo(map);
                 userDot = L.circleMarker(ll, { radius: 8, color: "#ffffff", weight: 3, fillColor: "#1a73e8",
-                                               fillOpacity: 1, interactive: false }).addTo(map);
+                                               fillOpacity: 1, interactive: true }).addTo(map);
+                userDot.on("click", goToMe);   // tap your dot: the map comes to you
             } else {
                 userRing.setLatLng(ll).setRadius(userLatLng.acc);
                 userDot.setLatLng(ll);
@@ -8834,7 +8597,8 @@ var waySeq = 0;
 function picToGeo(u, v) {
     const mx = u * GEO.A[0][0] + v * GEO.A[1][0] + GEO.A[2][0];
     const my = u * GEO.A[0][1] + v * GEO.A[1][1] + GEO.A[2][1];
-    return { lat: GEO.lat0 + my / 110574, lon: GEO.lon0 + mx / (Math.cos(GEO.lat0 * Math.PI / 180) * 111320) };
+    return { lat: GEO.lat0 + my / 110574 + SITE_SHIFT.lat,
+             lon: GEO.lon0 + mx / (Math.cos(GEO.lat0 * Math.PI / 180) * 111320) + SITE_SHIFT.lon };
 }
 
 // a started campus route ("Just show the way", "Start route", a claimed spot) gets the same road line to its lot
@@ -9820,6 +9584,425 @@ function campusMapInfo(z, parent) {
 }
 """;
 
+        String partSites = """
+// ---------- demo campuses and the demo car (BD, 2026-12-02): kept in their own part, Java caps one string ----------
+// ---------- the front door: which ParkFind site? (DK's S1 cards, built in BD's lane for the demo) ----------
+// The driver's journey starts here: every site we know, nearest first; a live one opens Parkview (this page).
+// Location never leaves the page: distance and "am I inside this site?" are computed here, never sent.
+const SITES_URL = SK_VIEW_URL.replace("/view", "/sites");
+const NEARBY_M = 5000;           // sites within 5 km are suggested; the rest appear only when searched
+const PAGE_SITE = "stetson";     // the one site this page's Parkview draws (campus.json) until S2
+const DISC_STATUS = { named: "Live", counts: "Counts only", coming_soon: "Coming soon" };
+var discOpen = true;          // var: the boot code may ask before this part has run
+var discSites = [];
+var discHere = null;             // { lat, lng, acc } from this device's location, or null
+var discMap = null, discSiteLayer = null, discLotLayer = null, discDot = null, discFramed = false;
+var discLots = [];               // the live site's lot outlines, from its package
+var discAskedLeaflet = false;    // the front door asked the page to load Leaflet once
+
+// why: "how far is that site?" on a round Earth, for sites tens of km apart (the flat GEO step is campus-only).
+// boundary: pure arithmetic on degrees; metres out.
+// ugly: straight-line distance, not driving distance; good enough to rank sites, never shown as a drive time.
+function haversineM(lat1, lng1, lat2, lng2) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Ray casting, the same test as tools/geo_export.py: count crossings walking east; odd means inside.
+function insideOutline(lat, lng, outline) {
+    let inside = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+        const a = outline[i], b = outline[j];
+        if ((a[0] > lat) !== (b[0] > lat)) {
+            const crossLng = a[1] + (lat - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+            if (lng < crossLng) {
+                inside = !inside;
+            }
+        }
+    }
+    return inside;
+}
+
+function discoveryFix(lat, lng, acc) {
+    discHere = { lat: lat, lng: lng, acc: acc };
+    if (discOpen) {
+        renderDiscovery();
+    }
+}
+
+function distanceText(m) {
+    return m < 950 ? Math.round(m / 10) * 10 + " m away" : (m / 1000).toFixed(m < 9500 ? 1 : 0) + " km away";
+}
+
+// The live site's own count, from the same verdicts as its pins, so the door and Parkview never disagree.
+// Lots with no data yet or data too old are not added to "free": they are counted as not up to date.
+function pageSiteSummary() {
+    if (!liveOk) {
+        return "Connecting to live data...";
+    }
+    let free = 0, unsure = 0;
+    zones.forEach(function (z) {
+        const st = lotPinState(z);
+        if (st === null) {
+            return;
+        }
+        if (st.cls === "p-unsure") {
+            unsure += 1;
+        } else {
+            free += st.free;
+        }
+    });
+    return free + " spots free now" + (unsure > 0 ? " · " + unsure + " lot" + (unsure > 1 ? "s" : "") +
+                                                    " not up to date" : "");
+}
+
+// why: the first screen: which sites are near, which one we recommend, and which are not live yet.
+// boundary: reads discSites (the directory), discHere (this device) and the live site's verdicts; draws only.
+// ugly: no location (denied, or no HTTPS) means no "nearest": every site is listed and search still works;
+//       a coming_soon site is listed but can't be opened, since it has no data to show.
+function renderDiscovery() {
+    const list = document.getElementById("discList");
+    const loc = document.getElementById("discLoc");
+    const query = document.getElementById("discSearch").value.trim().toLowerCase();
+    while (list.firstChild) {
+        list.removeChild(list.firstChild);
+    }
+    const rows = discSites.map(function (s) {
+        const here = discHere !== null && insideOutline(discHere.lat, discHere.lng, s.outline);
+        const dist = discHere === null ? null : (here ? 0 : haversineM(discHere.lat, discHere.lng, s.centre.lat, s.centre.lng));
+        return { site: s, here: here, dist: dist, live: s.status !== "coming_soon" };
+    }).filter(function (r) {
+        if (query !== "") {
+            return r.site.name.toLowerCase().indexOf(query) >= 0;
+        }
+        return r.dist === null || r.dist <= NEARBY_M || isDemo(r.site);   // demo campuses: always on show
+    });
+    rows.sort(function (a, b) {
+        if (a.dist !== null && b.dist !== null && a.dist !== b.dist) {
+            return a.dist - b.dist;
+        }
+        return a.site.name.localeCompare(b.site.name);
+    });
+    const rec = rows.find(function (r) { return r.live && r.dist !== null; }) || null;
+
+    if (discHere === null) {
+        loc.textContent = geoState === "denied" ? "Location is off, so we can't suggest the nearest site. Search or pick one." :
+                          (geoState === "unavailable" ? "This browser can't share location here. Search or pick a site." :
+                           "Finding where you are...");
+    } else {
+        const inSite = rows.find(function (r) { return r.here; });
+        loc.textContent = inSite ? "You're at " + inSite.site.name + "." : "Sites within 5 km of you.";
+    }
+    if (rows.length === 0) {
+        h("div", "disc-loc", query !== "" ? "No ParkFind site matches that search yet." :
+                             "No ParkFind site within 5 km yet. Search to see others.", list);
+    }
+    rows.forEach(function (r) {
+        const b = h("button", "disc-row" + (r === rec ? " rec" : ""), undefined, list);
+        b.disabled = !r.live;
+        if (r === rec) {
+            h("div", "disc-rec", r.here ? "Recommended · you're here" : "Recommended · closest live site", b);
+        }
+        h("div", "disc-name", r.site.name, b);
+        const sub = h("div", "disc-sub", undefined, b);
+        h("span", "disc-tag" + (r.live ? "" : " soon"), DISC_STATUS[r.site.status], sub);
+        const bits = [];
+        if (r.dist !== null) {
+            bits.push(r.here ? "You're here" : distanceText(r.dist));
+        }
+        if (r.site.site_id === PAGE_SITE) {
+            bits.push(pageSiteSummary());
+        } else if (isDemo(r.site)) {
+            bits.push("simulated data");
+        } else if (!r.live) {
+            bits.push("cameras not connected yet");
+        }
+        sub.appendChild(document.createTextNode(bits.join(" · ")));
+        b.addEventListener("click", function () {
+            enterSite(r.site);
+        });
+    });
+    drawDiscoveryMap(rec);
+}
+
+// The open map (Leaflet + OpenStreetMap). If the library can't load, the list above still works alone.
+function drawDiscoveryMap(rec) {
+    if (discSites.length === 0) {
+        return;
+    }
+    if (!window.L) {
+        // the page loads Leaflet itself (loadLeaflet, with spare copies); the front door asks for it and waits
+        if (typeof loadLeaflet === "function" && !discAskedLeaflet) {
+            discAskedLeaflet = true;
+            loadLeaflet().then(function () { renderDiscovery(); }).catch(function () {});
+        }
+        return;
+    }
+    if (discMap === null) {
+        // a view before any layer: Leaflet can't draw (or later remove) a shape on a map with no view yet
+        const first = discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0];
+        discMap = L.map("discMap", { zoomControl: true }).setView([first.centre.lat, first.centre.lng], 14);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(discMap);
+        discSiteLayer = L.layerGroup().addTo(discMap);
+        discLotLayer = L.layerGroup().addTo(discMap);
+    }
+    discSiteLayer.clearLayers();
+    discSites.forEach(function (s) {
+        const live = s.status !== "coming_soon";
+        const poly = L.polygon(s.outline, live ? { color: "#14532d", weight: 2, fillOpacity: 0.04 } :
+                                              { color: "#6b7280", weight: 2, dashArray: "6 6", fillOpacity: 0.08 });
+        poly.bindTooltip(s.name + (live ? "" : " · coming soon"));
+        poly.on("click", function () {
+            enterSite(s);
+        });
+        poly.addTo(discSiteLayer);
+    });
+    discLotLayer.clearLayers();
+    discLots.forEach(function (lot) {
+        const z = zones.find(function (zz) { return zz.id === lot.lot_id; });
+        const st = z ? lotPinState(z) : null;
+        const colour = st === null || !liveOk ? PIN_HEX["p-unsure"] : PIN_HEX[st.cls];
+        L.polygon(lot.outline, { color: colour, weight: 1, fillColor: colour, fillOpacity: 0.6 })
+            .bindTooltip(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : ""))
+            .addTo(discLotLayer);
+    });
+    if (discDot !== null) {
+        discDot.remove();
+        discDot = null;
+    }
+    if (discHere !== null) {
+        discDot = L.circleMarker([discHere.lat, discHere.lng],
+                                 { radius: 7, color: "#ffffff", weight: 2, fillColor: "#1a73e8", fillOpacity: 1 })
+            .bindTooltip("You").addTo(discMap);
+    }
+    if (!discFramed && discSites.length > 0) {
+        // frame once: the recommended site (and you), else the page's own site; later moves are the driver's
+        const target = rec ? rec.site : (discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0]);
+        const bounds = L.latLngBounds(target.outline);
+        if (discHere !== null && (rec === null || rec.dist <= NEARBY_M)) {
+            bounds.extend([discHere.lat, discHere.lng]);
+        }
+        discMap.fitBounds(bounds, { padding: [20, 20] });
+        discFramed = discHere !== null || geoState === "denied" || geoState === "unavailable";
+    }
+}
+
+// why: tapping a live site is the hand-off from the front door to Parkview, the loop drivers already know.
+// boundary: hides the front door; Parkview below was drawn from campus.json all along.
+// ugly: only PAGE_SITE has a Parkview on this page until S2; another live site says so instead of opening the wrong one.
+function isDemo(site) {
+    return site.site_id.indexOf("demo-") === 0;   // generated by tools/demo_sites.py; never a real site
+}
+
+function enterSite(site) {
+    if (site.status === "coming_soon") {
+        return;
+    }
+    if (site.site_id !== PAGE_SITE && !isDemo(site)) {
+        showToast(site.name, "This site's live view isn't on this page yet.");
+        return;
+    }
+    moveCampusTo(site);
+    if (isDemo(site)) {
+        showToast(site.name, "A demo campus: Stetson's layout and simulated day, shown in another city to show " +
+                             "how ParkFind runs at any site. Nothing here is a real lot.");
+    }
+    discOpen = false;
+    document.getElementById("disc").classList.add("off");
+    maybeOpenNearest();   // on campus with live data: the closest lot with room opens by itself, as before
+}
+
+function openDiscovery() {
+    discOpen = true;
+    document.getElementById("disc").classList.remove("off");
+    renderDiscovery();
+    if (discMap !== null) {
+        discMap.invalidateSize();
+    }
+}
+
+function loadSites() {
+    fetch(SITES_URL).then(function (r) {
+        if (!r.ok) {
+            throw new Error("bad sites " + r.status);
+        }
+        return r.json();
+    }).then(function (d) {
+        discSites = d.sites || [];
+        renderDiscovery();
+        discSites.filter(function (s) { return s.site_id === PAGE_SITE; }).forEach(function (s) {
+            fetch(SITES_URL + "/" + encodeURIComponent(s.site_id) + "/package").then(function (r) {
+                return r.ok ? r.json() : { lots: [] };
+            }).then(function (p) {
+                discLots = p.lots || [];
+                renderDiscovery();
+            }).catch(function () {});
+        });
+    }).catch(function () {
+        // no directory: say so, and let the driver straight into the one site this page knows
+        document.getElementById("discLoc").textContent = "Can't reach the site list right now.";
+        discSites = [];
+        const b = h("button", "disc-row", "Open Stetson University anyway", document.getElementById("discList"));
+        b.addEventListener("click", function () {
+            enterSite({ site_id: PAGE_SITE, status: "named", name: "Stetson University" });
+        });
+    });
+}
+
+document.getElementById("discSearch").addEventListener("input", renderDiscovery);
+document.getElementById("sitesBtn").addEventListener("click", openDiscovery);
+
+// why: the header grows when the filters wrap or the account name is long; the panel and "All sites" must follow.
+// boundary: desktop layout only (phones stack everything in the page flow).
+function placePanels() {
+    const wide = window.innerWidth > 900;
+    const bar = document.querySelector(".topbar"), col = document.querySelector(".side-col");
+    const acct = document.getElementById("acct"), btn = document.getElementById("sitesBtn");
+    if (col) {
+        col.style.top = wide && bar ? Math.round(bar.getBoundingClientRect().bottom + 12) + "px" : "";
+    }
+    if (btn) {
+        btn.style.right = wide && acct ? Math.round(window.innerWidth - acct.getBoundingClientRect().left + 10) + "px" : "";
+    }
+}
+window.addEventListener("resize", placePanels);
+if (window.ResizeObserver) {
+    const watch = new ResizeObserver(placePanels);
+    ["acct"].forEach(function (id) { const e = document.getElementById(id); if (e) watch.observe(e); });
+    const bar = document.querySelector(".topbar");
+    if (bar) watch.observe(bar);
+}
+placePanels();
+setInterval(function () {
+    if (discOpen && discSites.length > 0) {
+        renderDiscovery();   // live counts and colours follow the 5-second status poll
+    }
+}, 5000);
+loadSites();
+
+
+
+// why: the same drawn campus serves Stetson and every demo campus; only where it sits on the map changes.
+// boundary: sets SITE_SHIFT, moves the live pins, forgets map data fetched for the old place, frames the new one.
+// ugly: demo campuses share Stetson's feed and claim book (one simulated day): honest only because they say so.
+function moveCampusTo(site) {
+    const home = discSites.find(function (s) { return s.site_id === PAGE_SITE; });
+    const shift = home && site.site_id !== PAGE_SITE
+        ? { lat: site.centre.lat - home.centre.lat, lon: site.centre.lng - home.centre.lng } : { lat: 0, lon: 0 };
+    const small = document.querySelector(".topbar .logo small");
+    if (small) {
+        small.textContent = isDemo(site) ? "Demo campus" : "Campus parking";
+    }
+    if (shift.lat === SITE_SHIFT.lat && shift.lon === SITE_SHIFT.lon) {
+        return;
+    }
+    SITE_SHIFT = shift;
+    campusOsm = null;                       // the lot details came from the old place's map
+    if (typeof clearWay === "function") {
+        clearWay();
+    }
+    if (livePins) {
+        Object.keys(livePins).forEach(function (id) {
+            const m = markerFor(livePins[id].z);
+            const c = picToGeo(m.x + m.w / 2, m.y + m.h / 2);
+            livePins[id].marker.setLatLng([c.lat, c.lon]);
+        });
+    }
+    demoCarOnMap();                         // a demo car moves with its campus
+    if (userLatLng !== null) {
+        const g = geoToPic(userLatLng.lat, userLatLng.lon);   // are you inside the campus as it now sits?
+        me = { u: g.u, v: g.v, acc: userLatLng.acc, onCampus: g.u > -CAMPUS_MARGIN && g.u < 690 + CAMPUS_MARGIN &&
+                                                       g.v > -CAMPUS_MARGIN && g.v < 736 + CAMPUS_MARGIN };
+        renderMeCard();
+        renderLotList();
+    }
+    ensureBackgroundMap().then(frameCampus).catch(function () { /* no map library: the list still works */ });
+}
+
+
+// ---------- the demo car on the real map ----------
+// why: the demo drive moves "me" across the drawn campus, which now sits behind the street map; without this the
+//      car (the best part of the demo) was invisible.
+// boundary: draws a car and the road still ahead on the background map from the same "me" and trip; changes nothing.
+// ugly: the map follows the car until the driver drags it; the next drive follows again.
+var demoCarLayer = null, demoCarLine = null, demoCarMark = null, demoCarLatLng = null, demoFollow = true;
+
+function demoCarOnMap() {
+    if (typeof L === "undefined" || !backgroundMap) {
+        return;
+    }
+    if (!demoActive || me === null) {
+        if (demoCarLayer) {
+            backgroundMap.removeLayer(demoCarLayer);
+            demoCarLayer = demoCarLine = demoCarMark = null;
+        }
+        demoCarLatLng = null;
+        return;
+    }
+    const g = picToGeo(me.u, me.v);
+    demoCarLatLng = { lat: g.lat, lon: g.lon };
+    let ahead = [];
+    if (demoDrive) {
+        const done = demoDrive.total - (demoDrive.left || 0);
+        ahead = [[g.lat, g.lon]].concat(demoDrive.pts.filter(function (p, i) { return demoDrive.cum[i] > done; })
+            .map(function (p) { const q = picToGeo(p.u, p.v); return [q.lat, q.lon]; }));
+    }
+    if (demoCarLayer === null) {
+        demoCarLayer = L.layerGroup().addTo(backgroundMap);
+        demoCarLine = L.polyline(ahead, { color: "#1a73e8", weight: 6, opacity: 0.85, interactive: false }).addTo(demoCarLayer);
+        demoCarMark = L.marker([g.lat, g.lon], { interactive: false, zIndexOffset: 1000,
+            icon: L.divIcon({ className: "demo-car", html: "<span>&#128663;</span>", iconSize: [34, 34], iconAnchor: [17, 17] })
+        }).addTo(demoCarLayer);
+        backgroundMap.on("dragstart", function () { demoFollow = false; });
+    } else {
+        demoCarLine.setLatLngs(ahead);
+        demoCarMark.setLatLng([g.lat, g.lon]);
+    }
+    if (demoDrive && demoFollow) {
+        backgroundMap.panTo([g.lat, g.lon], { animate: true, duration: 0.25 });
+    }
+}
+
+// why: the + / - / Fit buttons were made for the drawn campus; the map people see is now the street map.
+// boundary: zooms or frames the street map; the drawn campus keeps its own zoom for the lot windows.
+function frameCampus(map) {
+    const pts = livePins ? Object.keys(livePins).map(function (id) { return livePins[id].marker.getLatLng(); }) : [];
+    if (pts.length > 0) {
+        const wide = window.innerWidth > 900;
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: wide ? [440, 80] : [24, 70],
+                                             paddingBottomRight: wide ? [150, 70] : [110, 60], maxZoom: 17 });
+    }
+}
+
+function streetZoom(how) {
+    if (typeof L === "undefined" || !backgroundMap) {
+        return;
+    }
+    if (how === "in") backgroundMap.zoomIn();
+    else if (how === "out") backgroundMap.zoomOut();
+    else frameCampus(backgroundMap);
+}
+
+// why: zoomed out, one tap should bring the driver back to where they are (or where the demo car is).
+// boundary: moves the background map only; the location never leaves the page.
+function goToMe() {
+    const at = demoCarLatLng || userLatLng;
+    if (!at) {
+        showToast("Location is off", "Allow location for this page in your browser, then tap again.");
+        return;
+    }
+    ensureBackgroundMap().then(function (map) {
+        demoFollow = true;
+        map.flyTo([at.lat, at.lon], Math.max(map.getZoom(), 17), { duration: 0.8 });
+    }).catch(function () { /* no map library */ });
+}
+
+""";
         String partLivePins = """
 // ---------- live campus lot pins on the real map (DI, 2026-12-02) ----------
 // why: each lot's live free/total is what a driver came for, so it belongs on the map she is looking at,
@@ -9879,7 +10062,7 @@ function syncLivePins() {
     });
 }
 """;
-        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partLivePins + partTail;
+        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partLivePins + partSites + partTail;
 
         return page.replace("__LAYOUT_JSON__", buildLayoutJson(layout));
     }

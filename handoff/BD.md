@@ -570,3 +570,19 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
   open → DK: /geo/route sends the driver's start (rounded to ~10 m) through our page server to public OSRM, and
         /geo/reverse a clicked point to Nominatim: the location leaves the phone. Decide together before a pilot.
   open → DI: accounts need a CONTRACT row (SK-ACCOUNT) like every other socket.
+
+2026-12-02 · demo polish (branch demo): richness back, five demo campuses
+  found: on the street-map design the + / - / Fit buttons, the colour key and the close-up were drawn but hidden
+         under the map layer; the demo car still drove, but only on the drawn campus behind the map (invisible);
+         EV and Buildings filters sat off the edge of a one-row strip; "All sites" covered a card.
+  fixed: those controls sit above the map (z-index) and + / - / Fit now zoom the street map; the demo car and the
+         road still ahead are drawn on the street map and the map follows the car (stops when you drag); ◎ above
+         + and a tap on your blue dot fly the map to you (or the demo car); filters wrap; the left panel starts under
+         the header whatever its height; "All sites" sits next to Sign in (phone: in the header's first row).
+  new: tools/demo_sites.py writes sites/demo-{austin,boulder,atlanta,pittsburgh,seattle} (generic names at city
+       centres, Stetson's layout moved there, card status named). The front door always lists them; opening one
+       moves the drawn campus there with one shift (SITE_SHIFT, in picToGeo/geoToPic) and says it is a demo.
+       They share Stetson's feed and claim book: one simulated day, labelled as such.
+  note: Java caps one text block at 64 KB; the front door and demo code moved to their own part (partSites).
+  checked: six test files pass, score_day PASS; page at 1440x900 and phone: demo drive moves the car, Austin opens
+           with its pins in Austin, all filters visible, no page errors.
