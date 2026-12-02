@@ -596,3 +596,11 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
   - Sign in moves onto the front door (the #acct element itself) and back when a site opens.
   checked: desktop 1440x900 and phone 390x844: pins, merge, search (lot, building, place), Austin pin at US zoom
            opens the demo campus, account reachable, no page errors.
+2026-12-02 · security pass on branch demo
+  fixed: three Leaflet popups/tooltips took names as HTML (map-search result, OSM lot name in "show me the way",
+         lot names on the front door): now plain text (plainText), so a name can never run as code in the page.
+  checked: bandit on all Python (no high; the 7 medium are urlopen of our own localhost in tests/run.py);
+           server: "../" and %2f site ids 404, bad vehicle 400, 20 kB body 413, short password 400, forged token 401,
+           6th wrong sign-in 429, CORS only for http://localhost:8085; page server: /geo rejects long text, huge boxes
+           and non-numbers (400). out/ (accounts, feeds) stays git-ignored.
+  open (DK): /geo answers are cached in memory without a size cap; fine for a demo, cap it before a pilot.

@@ -8544,7 +8544,7 @@ function recenterBackgroundMap(lat, lon, label, zoomLevel) {
         map.invalidateSize();
         if (backgroundMarker) backgroundMap.removeLayer(backgroundMarker);
         backgroundMarker = L.marker([lat, lon]).addTo(backgroundMap);
-        if (label) backgroundMarker.bindPopup(label);
+        if (label) backgroundMarker.bindPopup(plainText(label));   // map-search text: never parsed as HTML
     }).catch(function (err) {
         console.warn("Background map initialization failed:", err);
         showToast("Map background unavailable", "Map library or tiles could not be loaded. The campus view is still usable.");
@@ -8971,7 +8971,7 @@ function drawWay(w, keepView) {
         L.marker([pin.lat, pin.lon], {
             interactive: false, zIndexOffset: 1000,
             icon: L.divIcon({ className: "", html: '<div class="way-pin">P</div>', iconSize: [30, 30], iconAnchor: [15, 15] })
-        }).bindTooltip(dest.name, { permanent: true, direction: "right", offset: [16, 0] }).addTo(layer);
+        }).bindTooltip(plainText(dest.name), { permanent: true, direction: "right", offset: [16, 0] }).addTo(layer);
         if (!keepView) {
             const box = layer.getBounds();
             if (userLatLng) box.extend([userLatLng.lat, userLatLng.lon]);
@@ -9727,6 +9727,14 @@ function pageSiteSummary() {
 var discFocus = null;            // { lat, lng, name } from a place search, or null
 var discPlaceMark = null, discYou = null, discMarks = null, discAllFramed = false;
 
+// Leaflet treats a string popup or tooltip as HTML. Names come from OpenStreetMap, the map search or a site's
+// package, none of which we control, so they go in as text: a name like "<img onerror=...>" shows as itself.
+function plainText(text) {
+    const span = document.createElement("span");
+    span.textContent = text;
+    return span;
+}
+
 function siteShort(s) {
     return s.site_id === PAGE_SITE ? "Stetson University" : s.name.replace(/^.*·\\s*/, "");
 }
@@ -9871,7 +9879,7 @@ function drawDiscoveryMap() {
         const st = z ? lotPinState(z) : null;
         const colour = st === null || !liveOk ? PIN_HEX["p-unsure"] : PIN_HEX[st.cls];
         L.polygon(lot.outline, { color: colour, weight: 1, fillColor: colour, fillOpacity: 0.6 })
-            .bindTooltip(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : ""))
+            .bindTooltip(plainText(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : "")))
             .addTo(discLotLayer);
     });
     if (discYou !== null) {
