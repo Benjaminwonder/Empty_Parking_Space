@@ -3395,6 +3395,47 @@ button, input, select { font-family: inherit; }
 """;
 
         String partBody = """
+/* ---------- the front door: which ParkFind site? (shown before Parkview) ---------- */
+.disc { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; background: #f4f5f7; }
+.disc.off { display: none; }
+.disc-top { background: #ffffff; border-bottom: 1px solid #ddd; padding: 12px 20px 10px 20px;
+            display: flex; align-items: center; gap: 20px; }
+.disc-body { flex: 1; display: flex; min-height: 0; }
+#discMap { flex: 1; min-height: 0; background: #e5e7eb; }
+.disc-panel { width: 390px; overflow-y: auto; padding: 16px 18px; background: #ffffff; border-left: 1px solid #ddd; }
+.disc-panel h2 { margin: 0 0 4px 0; font-size: 18px; }
+.disc-loc { font-size: 13px; color: #52606d; }
+.disc-h { font-size: 12px; color: #52606d; margin: 16px 0 2px 0; text-transform: uppercase; letter-spacing: .04em; }
+.disc-row { display: block; width: 100%; text-align: left; border: 1px solid #ddd; border-radius: 10px;
+            background: #ffffff; padding: 12px 14px; margin: 8px 0; cursor: pointer; font: inherit; color: inherit; }
+.disc-row:hover { border-color: #14532d; }
+.disc-row.rec { border: 2px solid #14532d; background: #f0fdf4; }
+.disc-row:disabled { opacity: .6; cursor: default; background: #f4f5f7; border-color: #ddd; }
+.disc-rec { font-size: 11px; font-weight: bold; color: #14532d; margin-bottom: 4px; text-transform: uppercase;
+            letter-spacing: .05em; }
+.disc-name { font-weight: bold; font-size: 15px; }
+.disc-sub { font-size: 13px; color: #52606d; margin-top: 4px; }
+.disc-tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 2px 8px; border-radius: 10px;
+            margin-right: 6px; background: #dcfce7; color: #14532d; }
+.disc-tag.soon { background: #e5e7eb; color: #4b5563; }
+.disc-note { font-size: 12px; color: #6b7280; margin-top: 14px; }
+.sites-btn { border: 1px solid #ccc; background: #ffffff; border-radius: 18px; padding: 8px 14px; font: inherit;
+             font-size: 13px; cursor: pointer; white-space: nowrap; }
+@media (max-width: 760px) {
+    .disc-top { padding: 10px 12px; gap: 10px; }
+    .disc-body { flex-direction: column; }
+    #discMap { flex: none; height: 40vh; }
+    .disc-panel { width: auto; flex: 1; border-left: none; border-top: 1px solid #ddd; padding: 12px 16px; }
+}
+.toast { z-index: 3100; }   /* a message must show above the front door too */
+/* on the desktop design the header is see-through bubbles, so "All sites" is its own bubble, bottom-left,
+   where nothing else floats; on phones it stays in the header row */
+@media (min-width: 901px) {
+    .sites-btn { position: fixed; left: 16px; bottom: 16px; z-index: 16; pointer-events: auto; height: 46px;
+                 padding: 0 18px; border: 2px solid var(--line); border-radius: 999px; background: #ffffff;
+                 box-shadow: var(--shadow-md); font-weight: 600; font-size: 14px; }
+}
+
 </style>
 </head>
 
@@ -3402,6 +3443,25 @@ button, input, select { font-family: inherit; }
 
 <!-- the turn-by-turn banner: top level, so it shows in front of the search bar and the filter buttons -->
 <div class="nav-banner hidden" id="navBanner" role="status" aria-live="polite"></div>
+<!-- the front door: every ParkFind site, nearest first; tapping a live one opens its Parkview below -->
+<div class="disc" id="disc">
+    <div class="disc-top">
+        <div class="logo">
+            <span class="logo-mark">P</span>
+            <span>ParkFind<small>Find a site</small></span>
+        </div>
+        <input id="discSearch" class="search" placeholder="Where are you heading? Search a site">
+    </div>
+    <div class="disc-body">
+        <div id="discMap"></div>
+        <div class="disc-panel">
+            <h2>Parking near you</h2>
+            <div class="disc-loc" id="discLoc">Finding where you are&hellip;</div>
+            <div id="discList"></div>
+            <div class="disc-note">Your location stays on this device: distances are worked out here and never sent.</div>
+        </div>
+    </div>
+</div>
 
 <div class="topbar" role="banner">
 
@@ -3411,6 +3471,8 @@ button, input, select { font-family: inherit; }
             <span class="logo-mark">P</span>
             <span>ParkFind<small>Campus parking</small></span>
         </div>
+
+        <button class="sites-btn" id="sitesBtn" title="Back to all ParkFind sites">&larr; All sites</button>
 
         <div class="search-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -6497,6 +6559,7 @@ function openNearest(n) {
 }
 
 function onFix(pos) {
+    discoveryFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 50);  // front door: stays on the page
     const g = geoToPic(pos.coords.latitude, pos.coords.longitude);
     const inside = g.u > -CAMPUS_MARGIN && g.u < 690 + CAMPUS_MARGIN && g.v > -CAMPUS_MARGIN && g.v < 736 + CAMPUS_MARGIN;
     if (demoActive) {
@@ -6522,7 +6585,7 @@ function onFix(pos) {
 // what the lots look like. Location can arrive before the first parking data; "none has room"
 // on no data at all would be a guess, so we wait for whichever comes second.
 function maybeOpenNearest() {
-    if (autoOpened || demoActive || me === null || !me.onCampus || !liveOk || winOpen || route !== null) {
+    if (discOpen || autoOpened || demoActive || me === null || !me.onCampus || !liveOk || winOpen || route !== null) {
         return;
     }
     autoOpened = true;
@@ -6535,6 +6598,9 @@ function maybeOpenNearest() {
 function onGeoError(err) {
     geoState = err && err.code === 1 ? "denied" : (me !== null ? geoState : "unavailable");
     renderMeCard();
+    if (discOpen) {
+        renderDiscovery();
+    }
 }
 
 function startLocation() {
@@ -7468,6 +7534,273 @@ document.addEventListener("keydown", function (ev) {
         closeWindow();
     }
 });
+
+// ---------- the front door: which ParkFind site? (DK's S1 cards, built in BD's lane for the demo) ----------
+// The driver's journey starts here: every site we know, nearest first; a live one opens Parkview (this page).
+// Location never leaves the page: distance and "am I inside this site?" are computed here, never sent.
+const SITES_URL = SK_VIEW_URL.replace("/view", "/sites");
+const NEARBY_M = 5000;           // sites within 5 km are suggested; the rest appear only when searched
+const PAGE_SITE = "stetson";     // the one site this page's Parkview draws (campus.json) until S2
+const DISC_STATUS = { named: "Live", counts: "Counts only", coming_soon: "Coming soon" };
+let discOpen = true;
+let discSites = [];
+let discHere = null;             // { lat, lng, acc } from this device's location, or null
+let discMap = null, discSiteLayer = null, discLotLayer = null, discDot = null, discFramed = false;
+let discLots = [];               // the live site's lot outlines, from its package
+let discAskedLeaflet = false;    // the front door asked the page to load Leaflet once
+
+// why: "how far is that site?" on a round Earth, for sites tens of km apart (the flat GEO step is campus-only).
+// boundary: pure arithmetic on degrees; metres out.
+// ugly: straight-line distance, not driving distance; good enough to rank sites, never shown as a drive time.
+function haversineM(lat1, lng1, lat2, lng2) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Ray casting, the same test as tools/geo_export.py: count crossings walking east; odd means inside.
+function insideOutline(lat, lng, outline) {
+    let inside = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+        const a = outline[i], b = outline[j];
+        if ((a[0] > lat) !== (b[0] > lat)) {
+            const crossLng = a[1] + (lat - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+            if (lng < crossLng) {
+                inside = !inside;
+            }
+        }
+    }
+    return inside;
+}
+
+function discoveryFix(lat, lng, acc) {
+    discHere = { lat: lat, lng: lng, acc: acc };
+    if (discOpen) {
+        renderDiscovery();
+    }
+}
+
+function distanceText(m) {
+    return m < 950 ? Math.round(m / 10) * 10 + " m away" : (m / 1000).toFixed(m < 9500 ? 1 : 0) + " km away";
+}
+
+// The live site's own count, from the same verdicts as its pins, so the door and Parkview never disagree.
+// Lots with no data yet or data too old are not added to "free": they are counted as not up to date.
+function pageSiteSummary() {
+    if (!liveOk) {
+        return "Connecting to live data...";
+    }
+    let free = 0, unsure = 0;
+    zones.forEach(function (z) {
+        const st = lotPinState(z);
+        if (st === null) {
+            return;
+        }
+        if (st.cls === "p-unsure") {
+            unsure += 1;
+        } else {
+            free += st.free;
+        }
+    });
+    return free + " spots free now" + (unsure > 0 ? " · " + unsure + " lot" + (unsure > 1 ? "s" : "") +
+                                                    " not up to date" : "");
+}
+
+// why: the first screen: which sites are near, which one we recommend, and which are not live yet.
+// boundary: reads discSites (the directory), discHere (this device) and the live site's verdicts; draws only.
+// ugly: no location (denied, or no HTTPS) means no "nearest": every site is listed and search still works;
+//       a coming_soon site is listed but can't be opened, since it has no data to show.
+function renderDiscovery() {
+    const list = document.getElementById("discList");
+    const loc = document.getElementById("discLoc");
+    const query = document.getElementById("discSearch").value.trim().toLowerCase();
+    while (list.firstChild) {
+        list.removeChild(list.firstChild);
+    }
+    const rows = discSites.map(function (s) {
+        const here = discHere !== null && insideOutline(discHere.lat, discHere.lng, s.outline);
+        const dist = discHere === null ? null : (here ? 0 : haversineM(discHere.lat, discHere.lng, s.centre.lat, s.centre.lng));
+        return { site: s, here: here, dist: dist, live: s.status !== "coming_soon" };
+    }).filter(function (r) {
+        if (query !== "") {
+            return r.site.name.toLowerCase().indexOf(query) >= 0;
+        }
+        return r.dist === null || r.dist <= NEARBY_M;
+    });
+    rows.sort(function (a, b) {
+        if (a.dist !== null && b.dist !== null && a.dist !== b.dist) {
+            return a.dist - b.dist;
+        }
+        return a.site.name.localeCompare(b.site.name);
+    });
+    const rec = rows.find(function (r) { return r.live && r.dist !== null; }) || null;
+
+    if (discHere === null) {
+        loc.textContent = geoState === "denied" ? "Location is off, so we can't suggest the nearest site. Search or pick one." :
+                          (geoState === "unavailable" ? "This browser can't share location here. Search or pick a site." :
+                           "Finding where you are...");
+    } else {
+        const inSite = rows.find(function (r) { return r.here; });
+        loc.textContent = inSite ? "You're at " + inSite.site.name + "." : "Sites within 5 km of you.";
+    }
+    if (rows.length === 0) {
+        h("div", "disc-loc", query !== "" ? "No ParkFind site matches that search yet." :
+                             "No ParkFind site within 5 km yet. Search to see others.", list);
+    }
+    rows.forEach(function (r) {
+        const b = h("button", "disc-row" + (r === rec ? " rec" : ""), undefined, list);
+        b.disabled = !r.live;
+        if (r === rec) {
+            h("div", "disc-rec", r.here ? "Recommended · you're here" : "Recommended · closest live site", b);
+        }
+        h("div", "disc-name", r.site.name, b);
+        const sub = h("div", "disc-sub", undefined, b);
+        h("span", "disc-tag" + (r.live ? "" : " soon"), DISC_STATUS[r.site.status], sub);
+        const bits = [];
+        if (r.dist !== null) {
+            bits.push(r.here ? "You're here" : distanceText(r.dist));
+        }
+        if (r.site.site_id === PAGE_SITE) {
+            bits.push(pageSiteSummary());
+        } else if (!r.live) {
+            bits.push("cameras not connected yet");
+        }
+        sub.appendChild(document.createTextNode(bits.join(" · ")));
+        b.addEventListener("click", function () {
+            enterSite(r.site);
+        });
+    });
+    drawDiscoveryMap(rec);
+}
+
+// The open map (Leaflet + OpenStreetMap). If the library can't load, the list above still works alone.
+function drawDiscoveryMap(rec) {
+    if (discSites.length === 0) {
+        return;
+    }
+    if (!window.L) {
+        // the page loads Leaflet itself (loadLeaflet, with spare copies); the front door asks for it and waits
+        if (typeof loadLeaflet === "function" && !discAskedLeaflet) {
+            discAskedLeaflet = true;
+            loadLeaflet().then(function () { renderDiscovery(); }).catch(function () {});
+        }
+        return;
+    }
+    if (discMap === null) {
+        // a view before any layer: Leaflet can't draw (or later remove) a shape on a map with no view yet
+        const first = discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0];
+        discMap = L.map("discMap", { zoomControl: true }).setView([first.centre.lat, first.centre.lng], 14);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(discMap);
+        discSiteLayer = L.layerGroup().addTo(discMap);
+        discLotLayer = L.layerGroup().addTo(discMap);
+    }
+    discSiteLayer.clearLayers();
+    discSites.forEach(function (s) {
+        const live = s.status !== "coming_soon";
+        const poly = L.polygon(s.outline, live ? { color: "#14532d", weight: 2, fillOpacity: 0.04 } :
+                                              { color: "#6b7280", weight: 2, dashArray: "6 6", fillOpacity: 0.08 });
+        poly.bindTooltip(s.name + (live ? "" : " · coming soon"));
+        poly.on("click", function () {
+            enterSite(s);
+        });
+        poly.addTo(discSiteLayer);
+    });
+    discLotLayer.clearLayers();
+    discLots.forEach(function (lot) {
+        const z = zones.find(function (zz) { return zz.id === lot.lot_id; });
+        const st = z ? lotPinState(z) : null;
+        const colour = st === null || !liveOk ? PIN_HEX["p-unsure"] : PIN_HEX[st.cls];
+        L.polygon(lot.outline, { color: colour, weight: 1, fillColor: colour, fillOpacity: 0.6 })
+            .bindTooltip(lot.name + (st !== null && liveOk ? ": " + st.label + " free" : ""))
+            .addTo(discLotLayer);
+    });
+    if (discDot !== null) {
+        discDot.remove();
+        discDot = null;
+    }
+    if (discHere !== null) {
+        discDot = L.circleMarker([discHere.lat, discHere.lng],
+                                 { radius: 7, color: "#ffffff", weight: 2, fillColor: "#1a73e8", fillOpacity: 1 })
+            .bindTooltip("You").addTo(discMap);
+    }
+    if (!discFramed && discSites.length > 0) {
+        // frame once: the recommended site (and you), else the page's own site; later moves are the driver's
+        const target = rec ? rec.site : (discSites.find(function (s) { return s.site_id === PAGE_SITE; }) || discSites[0]);
+        const bounds = L.latLngBounds(target.outline);
+        if (discHere !== null && (rec === null || rec.dist <= NEARBY_M)) {
+            bounds.extend([discHere.lat, discHere.lng]);
+        }
+        discMap.fitBounds(bounds, { padding: [20, 20] });
+        discFramed = discHere !== null || geoState === "denied" || geoState === "unavailable";
+    }
+}
+
+// why: tapping a live site is the hand-off from the front door to Parkview, the loop drivers already know.
+// boundary: hides the front door; Parkview below was drawn from campus.json all along.
+// ugly: only PAGE_SITE has a Parkview on this page until S2; another live site says so instead of opening the wrong one.
+function enterSite(site) {
+    if (site.status === "coming_soon") {
+        return;
+    }
+    if (site.site_id !== PAGE_SITE) {
+        showToast(site.name, "This site's live view isn't on this page yet.");
+        return;
+    }
+    discOpen = false;
+    document.getElementById("disc").classList.add("off");
+    maybeOpenNearest();   // on campus with live data: the closest lot with room opens by itself, as before
+}
+
+function openDiscovery() {
+    discOpen = true;
+    document.getElementById("disc").classList.remove("off");
+    renderDiscovery();
+    if (discMap !== null) {
+        discMap.invalidateSize();
+    }
+}
+
+function loadSites() {
+    fetch(SITES_URL).then(function (r) {
+        if (!r.ok) {
+            throw new Error("bad sites " + r.status);
+        }
+        return r.json();
+    }).then(function (d) {
+        discSites = d.sites || [];
+        renderDiscovery();
+        discSites.filter(function (s) { return s.site_id === PAGE_SITE; }).forEach(function (s) {
+            fetch(SITES_URL + "/" + encodeURIComponent(s.site_id) + "/package").then(function (r) {
+                return r.ok ? r.json() : { lots: [] };
+            }).then(function (p) {
+                discLots = p.lots || [];
+                renderDiscovery();
+            }).catch(function () {});
+        });
+    }).catch(function () {
+        // no directory: say so, and let the driver straight into the one site this page knows
+        document.getElementById("discLoc").textContent = "Can't reach the site list right now.";
+        discSites = [];
+        const b = h("button", "disc-row", "Open Stetson University anyway", document.getElementById("discList"));
+        b.addEventListener("click", function () {
+            enterSite({ site_id: PAGE_SITE, status: "named", name: "Stetson University" });
+        });
+    });
+}
+
+document.getElementById("discSearch").addEventListener("input", renderDiscovery);
+document.getElementById("sitesBtn").addEventListener("click", openDiscovery);
+setInterval(function () {
+    if (discOpen && discSites.length > 0) {
+        renderDiscovery();   // live counts and colours follow the 5-second status poll
+    }
+}, 5000);
+loadSites();
+
 
 fit();
 showHelp();
