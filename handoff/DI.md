@@ -76,3 +76,31 @@ verified: quick and slow feeds both return 120 stalls; CORS allows http://localh
   parkfind/sites_standin.py + two routes in server.py (GET /sites, GET /sites/<id>/package) serve
   sites/*/site.json for the demo. They are yours to replace with S1-DI-1/S1-DI-2; keep the shapes in CONTRACT
   (SK-SITE) so the page keeps working.
+
+2026-12-02 · S0 fix (on main) · run.py starts again
+  DK's def1e03 indented the page line in run.py one level too deep (IndentationError: run.py would not start)
+  and pointed it at src/parkfind/WebPage.java, which is not in the repo. Put back to ["java", "--source", "17",
+  "WebPage"]. run.py is BD's file: fixed on main because nobody could run the project; → BD: please check.
+  → DK: if you moved WebPage on your laptop, commit the move and the run.py line together.
+
+2026-12-02 · S1-DI-1..4 done (branch s1-di, built on s1-bd) · registry, GET /sites, package, roads, tests
+  landed: parkfind/registry.py — load_sites(folder) → {site_id: package}; check_card(card) → problems;
+          lot_problems(lots); directory / package / roads answers. Replaces parkfind/sites_standin.py (removed)
+          with the same shapes, so the front door keeps working ({sites: [...]}, package {card, lots}).
+          server.py: --sites folder; every package checked at start, a bad one stops the server with one line
+          ("ParkFind server not started: sites/stetson/site.json: card.outline missing"); GET /sites (Cache-Control
+          60 s), GET /sites/<id>/package (+ layout), GET /sites/<id>/roads; every error is now JSON with a code
+          (the old HTML 400/404 from send_error are gone: my S0-DI-1 note 4).
+          tests/test_sites.py (10 checks), tests/README.md, tests/NOTES.md.
+  rules: card keys are an allow-list: a card with any extra key is refused at load, not stripped quietly.
+         site_id lowercase, matches its folder; status coming_soon|counts|named; access public|private; IANA zone;
+         outline 3+ points, first not repeated; centre inside outline (ray casting); live site: every lot has
+         lot_id, name, outline, centre inside it, lot ids unique.
+  checked: test_sites.py ALL PASS; with the allow-list removed in a scratch registry.py and an extra key on a
+           card it FAILs; test_contention, test_stale, test_server_smoke still ALL PASS; pyflakes clean.
+  → BD: (1) sites/stetson/site.json has 6 decimals; SK-SITE says at most 5 — the server notes it at start and
+        serves it; round it or change the contract. (2) /roads answers 404 no_roads until sites/stetson/roads.json
+        exists (S1-BD-2). (3) Test Site 2 is coming_soon; the S1 join check wants it live (S1-BD-3).
+        (4) s1-bd does not merge cleanly with main: WebPage conflicts (your front door vs DK's redesign). Yours and
+        DK's to resolve; s1-di touches no WebPage line.
+  → DK: /api/sites and /api/sites/<id>/package answer as the stand-in did; /api/sites/<id>/roads is new.
