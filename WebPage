@@ -938,8 +938,11 @@ public class WebPage {
 <link rel="preconnect" href="https://tile.openstreetmap.org">
 <link id="leafletCss" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js">
-<meta name="theme-color" content="#14532d">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314532d'/%3E%3Ctext x='16' y='23' font-size='20' font-weight='700' text-anchor='middle' fill='white' font-family='Arial'%3EP%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700;800&family=Overpass+Mono:wght@500;700&display=swap">
+<meta name="theme-color" content="#16202a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316202a'/%3E%3Ctext x='16' y='23' font-size='20' font-weight='700' text-anchor='middle' fill='%23ffc21a' font-family='Arial'%3EP%3C/text%3E%3C/svg%3E">
 
 <style>
 
@@ -3141,6 +3144,242 @@ body.navigating .toast { top: 150px; }
            display: flex; align-items: center; justify-content: center; font: 700 16px/1 Arial, sans-serif;
            box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
 
+/* =====================================================================
+   ParkFind 2 (DI, 2026-12-02, at the team's request). Wayfinding look:
+   asphalt ink, sign yellow for "go", the live colours only for live data.
+   Desktop: one panel on the left (brand, live clock, search, filters, lots),
+   the rest is map. Phone: compact header, filters in one row, map, then a
+   sheet with the lots. Comes last so it wins; changes looks, never logic.
+   ===================================================================== */
+
+:root {
+    --brand: #16202a;
+    --brand-2: #243241;
+    --sign: #ffc21a;
+    --sign-ink: #1a1400;
+    --ink: #16202a;
+    --ink-2: #3f4c59;
+    --ink-3: #6b7783;
+    --line: #d9dee3;
+    --line-2: #e7eaed;
+    --bg: #eef0f2;
+    --card: #ffffff;
+    --paper: #f7f8f9;
+    --shadow-sm: 0 1px 2px rgba(22, 32, 42, 0.08);
+    --shadow-md: 0 6px 20px rgba(22, 32, 42, 0.12);
+    --shadow-lg: 0 24px 60px rgba(22, 32, 42, 0.28);
+    --r-lg: 18px;
+    --r-md: 12px;
+    --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --mono: "Overpass Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+body {
+    font-family: var(--font);
+    font-size: 15px;
+    color: var(--ink);
+    background: var(--bg);
+    letter-spacing: 0;
+}
+
+button, input, select { font-family: inherit; }
+
+/* ---------- brand ---------- */
+.logo { gap: 10px; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
+.logo small { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+              color: var(--ink-3); margin-top: 1px; }
+.logo-mark { width: 36px; height: 36px; border-radius: 9px; background: var(--brand); color: var(--sign);
+             display: inline-flex; align-items: center; justify-content: center; font-size: 21px; font-weight: 800;
+             box-shadow: inset 0 0 0 2px var(--sign); line-height: 1; padding-top: 3px; flex: none;
+             background-image: none; }
+
+/* ---------- live clock ---------- */
+.updated { height: 30px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 999px;
+           background: var(--paper); color: var(--ink-2); font-size: 12.5px; font-weight: 600; gap: 7px;
+           box-shadow: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.updated .dot { width: 8px; height: 8px; }
+.dot.ok { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18); }
+
+/* ---------- search ---------- */
+.search-wrap { position: relative; }
+.search-wrap svg { position: absolute; left: 14px; top: 13px; width: 18px; height: 18px; transform: none;
+                   color: var(--ink-3); pointer-events: none; }
+.search, .search-wrap .search { width: 100%; max-width: none; height: 44px; padding: 0 14px 0 42px;
+    border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--paper); color: var(--ink);
+    font-size: 15px; box-shadow: none; }
+.search:focus, .search-wrap .search:focus { outline: none; border-color: var(--ink); background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(255, 194, 26, 0.45); }
+.search::placeholder { color: var(--ink-3); }
+
+/* ---------- filters: one row of chips ---------- */
+.topbar .chips { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 6px; overflow-x: auto; overflow-y: hidden;
+                 scrollbar-width: none; pointer-events: auto; }
+.topbar .chips::-webkit-scrollbar { display: none; }
+.topbar .chips .chip, .chip { flex: none; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+    border: 1.5px solid var(--line); border-radius: 999px; background: #ffffff; color: var(--ink-2);
+    font-size: 13px; font-weight: 700; box-shadow: none; cursor: pointer; white-space: nowrap; }
+.topbar .chips .chip:hover { border-color: var(--ink-3); }
+.topbar .chips .chip.on, .chip.on { background: var(--ink); border-color: var(--ink); color: #ffffff; }
+
+/* ---------- account ---------- */
+.acct-btn { height: 40px; border-radius: 999px; border: 1.5px solid var(--line); background: #ffffff; color: var(--ink);
+            font-weight: 700; font-size: 14px; box-shadow: var(--shadow-md); }
+
+/* ---------- cards in the column ---------- */
+.side { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
+        padding: 16px 16px 14px; margin: 0; }
+.side h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 4px; }
+.side .sub { font-size: 13px; color: var(--ink-3); line-height: 1.45; }
+.status-note { border: 0; border-left: 3px solid var(--sign); background: var(--paper); border-radius: 0 10px 10px 0;
+               padding: 8px 12px; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; margin-top: 10px; }
+
+/* live location card: one quiet line until it matters */
+.me-card { padding: 12px 14px; }
+.me-card .me-title { font-weight: 800; font-size: 14px; }
+.me-card .me-text, .me-card .me-body { font-size: 13px; color: var(--ink-2); }
+
+/* ---------- lots right now ---------- */
+#lotList { padding: 14px 8px 8px; }
+#lotList h2 { padding: 0 8px; display: flex; align-items: baseline; justify-content: space-between; }
+#lotList .sub { padding: 0 8px 6px; }
+.lot-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 64px 52px; align-items: center; gap: 10px;
+           padding: 10px 8px; margin: 0; border: 0; border-radius: var(--r-md); background: transparent; cursor: pointer; }
+.lot-row + .lot-row { border-top: 1px solid var(--line-2); border-radius: 0; }
+.lot-row:hover { background: var(--paper); border-radius: var(--r-md); }
+.lot-row:hover + .lot-row { border-top-color: transparent; }
+.lr-dot { width: 10px; height: 10px; border-radius: 3px; }
+.lr-name { font-size: 14px; font-weight: 700; color: var(--ink); white-space: normal; overflow: visible;
+           text-overflow: clip; line-height: 1.25; }
+.lr-far { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.lr-bar { height: 6px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.lr-bar > span { display: block; height: 100%; border-radius: 3px; }
+.lr-count { font-family: var(--mono); font-size: 13.5px; font-weight: 700; text-align: right;
+            font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* ---------- buttons ---------- */
+.btn { font-family: var(--font); font-weight: 700; border-radius: 10px; border: 1.5px solid var(--line);
+       background: #ffffff; color: var(--ink); }
+.btn.primary { background: var(--sign); border-color: var(--sign); color: var(--sign-ink); }
+.btn.primary:hover { background: #f5b300; border-color: #f5b300; }
+
+/* ---------- the lot window ---------- */
+.win-back { background: rgba(22, 32, 42, 0.42); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.win { border-radius: 22px; border: 0; box-shadow: var(--shadow-lg); overflow: hidden; }
+.win-head { padding: 20px 24px 14px; border-bottom: 1px solid var(--line-2); }
+.win-title { font-size: 22px; font-weight: 800; letter-spacing: -0.015em; }
+.win-sub { font-size: 13px; color: var(--ink-3); }
+.win-x { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--paper); color: var(--ink);
+         font-size: 22px; line-height: 1; }
+.win-x:hover { background: var(--line-2); }
+.win-foot { border-top: 1px solid var(--line-2); background: var(--paper); }
+
+/* ---------- toasts ---------- */
+.toast { border-radius: 16px; border: 1px solid var(--line); border-left: 4px solid var(--sign); box-shadow: var(--shadow-lg); }
+.toast .t-title { font-weight: 800; }
+
+/* ---------- legend ---------- */
+.map-legend { background: rgba(255, 255, 255, 0.94); border: 1px solid var(--line); border-radius: 999px;
+              padding: 6px 14px; box-shadow: var(--shadow-md); font-size: 12px; font-weight: 600; color: var(--ink-2);
+              display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.map-legend .lg-title { font-weight: 800; color: var(--ink); }
+.map-legend .lg-note { display: none; }
+.map-legend .k { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+
+/* ---------- map controls ---------- */
+.zoom { gap: 0; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-md); border: 1px solid var(--line); }
+.zbtn { width: 40px; height: 40px; border: 0; border-radius: 0; background: #ffffff; color: var(--ink); font-size: 18px;
+        font-weight: 700; }
+.zbtn + .zbtn { border-top: 1px solid var(--line-2); }
+.zbtn.small { font-size: 12px; }
+
+/* ---------- live lot pins on the real map ---------- */
+.lp-wrap { background: none; border: 0; }
+.lp { --pin: #6b7280; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 3px;
+      background: #ffffff; border: 2px solid var(--pin); border-radius: 999px; box-shadow: 0 3px 10px rgba(22, 32, 42, 0.25);
+      font-family: var(--font); white-space: nowrap; cursor: pointer; transform: translateY(-1px); }
+.lp:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(22, 32, 42, 0.3); }
+.lp-p { width: 22px; height: 22px; border-radius: 999px; background: var(--pin); color: #ffffff; display: inline-flex;
+        align-items: center; justify-content: center; font-size: 13px; font-weight: 800; padding-top: 2px; }
+.lp-t { display: inline-flex; align-items: baseline; gap: 6px; }
+.lp-n { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lp-name { font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.lp.no-permit { opacity: 0.45; }
+.pins-compact .lp-name { display: none; }
+.pins-compact .lp { padding-right: 9px; }
+.pins-compact .lp-wrap:hover, .pins-compact .lp-wrap:focus { z-index: 1000 !important; }
+.pins-compact .lp-wrap:hover .lp-name, .pins-compact .lp-wrap:focus .lp-name { display: inline; }
+.side-col > .trip-card, .side-col > .way-card { order: 0; }
+.side-col > #lotList { order: 1; }
+.side-col > .bkey { order: 1; }
+.side-col > .me-card { order: 2; }
+.side-col > #side { order: 3; }
+.leaflet-container { font-family: var(--font); background: #e9ecee; }
+
+/* ---------- desktop: one panel on the left, the rest is map ---------- */
+@media (min-width: 901px) {
+    .topbar { position: fixed; left: 16px; top: 16px; right: auto; width: 384px; height: 190px; padding: 16px;
+              background: #ffffff; border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-md);
+              pointer-events: auto; z-index: 20; display: flex; flex-direction: column; gap: 12px; }
+    .top-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "logo updated" "search search";
+               row-gap: 12px; column-gap: 10px; align-items: center; height: auto; }
+    .logo { grid-area: logo; background: none; border: 0; box-shadow: none; padding: 0; }
+    .updated { grid-area: updated; margin: 0; height: 30px; border-width: 1px; box-shadow: none; }
+    .search-wrap { grid-area: search; position: relative; left: auto; top: auto; width: auto; margin: 0; }
+    .search-wrap .search { height: 44px; border-width: 1.5px; border-radius: var(--r-md); padding: 0 14px 0 42px; box-shadow: none; }
+    .search-wrap svg { left: 14px; }
+    .acct { position: fixed; top: 16px; right: 16px; }
+    .acct-btn { height: 42px; padding: 0 16px; border-width: 1.5px; }
+    .topbar .chips { position: static; transform: none; width: auto; max-width: none; margin: 0; justify-content: flex-start;
+                     left: auto; top: auto; }
+    .topbar .chips .chip { padding: 0 12px; border-width: 1.5px; box-shadow: none; }
+    .topbar .chips .chip.on { background: var(--ink); border-color: var(--ink); }
+
+    .side-col { left: 16px; right: auto; top: 218px; bottom: 16px; width: 384px; padding: 0; display: flex;
+                flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; }
+    body.show-buildings .side-col { width: 560px; }
+    .zoom { right: 16px; bottom: 24px; left: auto; }
+    .closeup { right: 16px; top: 72px; }
+    body.show-buildings .zoom, body.show-buildings .closeup { right: 16px; }
+    .map-legend { left: 416px; bottom: 16px; right: auto; }
+    .toast { left: calc(416px + (100% - 416px) / 2); top: 72px; }
+    /* an open lot window or sign-in box goes in front of the panel, not behind it */
+    body:has(.win-back:not(.hidden)) .topbar, body:has(.auth-back:not(.hidden)) .topbar { z-index: 0; }
+    body:has(.win-back:not(.hidden)) .acct { z-index: 0; }
+}
+
+/* ---------- phones: compact header, filters in one row, map, then the lots in a sheet ---------- */
+@media (max-width: 900px) {
+    .topbar { position: sticky; top: 0; z-index: 30; padding: 10px 14px 10px; background: rgba(255, 255, 255, 0.97);
+              border-bottom: 1px solid var(--line); box-shadow: 0 2px 10px rgba(22, 32, 42, 0.06); }
+    .top-row { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+               grid-template-areas: "logo acct" "search search" "updated updated"; gap: 10px; align-items: center; }
+    .logo { grid-area: logo; font-size: 18px; }
+    .logo small { display: none; }
+    .logo-mark { width: 32px; height: 32px; font-size: 19px; }
+    .acct { grid-area: acct; position: static; }
+    .acct-btn { height: 38px; box-shadow: none; padding: 0 14px; font-size: 14px; }
+    .search-wrap { grid-area: search; }
+    .search-wrap .search, .search { height: 44px; font-size: 16px; }
+    .updated { grid-area: updated; position: static; margin: -2px 0 0; height: auto; padding: 0; border: 0;
+               background: none; box-shadow: none; font-size: 12.5px; justify-self: start; }
+    .topbar .updated, .topbar .updated.ok, .topbar .updated.stale { background: none; border: 0; box-shadow: none; }
+    .topbar .chips { position: static; margin: 10px -14px 0; padding: 0 14px; gap: 6px; top: auto; left: auto; }
+    .topbar .chips .chip { height: 34px; padding: 0 12px; font-size: 13px; box-shadow: none; }
+
+    .layout { padding: 0; display: block; }
+    .map-box { height: 58vh; min-height: 340px; border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+    .map-scroll { height: 100%; min-height: 0; }
+    .side-col { position: relative; z-index: 5; margin-top: -20px; padding: 18px 12px 28px; background: var(--bg);
+                border-radius: 22px 22px 0 0; box-shadow: 0 -6px 20px rgba(22, 32, 42, 0.10); display: flex;
+                flex-direction: column; gap: 10px; max-height: none; }
+    .side-col::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: #c3cad1;
+                        margin: -8px auto 4px; }
+    .map-legend { left: 12px; right: 12px; bottom: 30px; justify-content: center; border-radius: 14px; gap: 10px; font-size: 11.5px; }
+    .map-legend .lg-title { display: none; }
+    .zoom { right: 12px; bottom: 76px; }
+    .toast { top: 130px; left: 50%; width: calc(100% - 28px); }
+}
+
 """;
 
         String partBody = """
@@ -3164,7 +3403,7 @@ body.navigating .toast { top: 150px; }
         <div class="search-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             <input id="search" class="search" aria-label="Search a building, lot or spot"
-                   placeholder="Search a building, lot or spot (e.g. CUB, Lot 41, Sage B-04)">
+                   placeholder="Search a building, lot or spot">
         </div>
 
         <div class="updated" id="updated">
@@ -4434,6 +4673,7 @@ function updateLotPins() {
         setPillSide(p, p.side);
     });
     placeLabels();
+    syncLivePins();   // the same verdicts on the real map (partLivePins)
 }
 
 // "sage:B-04" -> "Row B · spot 04": drivers read rows and numbers, not our ids
@@ -6301,7 +6541,7 @@ function showHelp() {
     }
     renderTripCard();
     clearSide();
-    add("h2", "Stetson campus parking");
+    add("h2", "Stetson campus");
 
     if (winOpen) {
         add("div", "Pick a spot in the window. The route flashes blue on the map until " +
@@ -6309,11 +6549,8 @@ function showHelp() {
         return;
     }
 
-    add("div", "Click a P pin to open that lot, or anywhere on the map to see the parking closest to that spot. " +
-               "The Buildings switch at the top shows every building's name.", "sub");
-    add("div", "Each pin's colour and count update every few seconds. Grey means our newest " +
-               "data is too old to trust. You can also search for a building, a lot or a spot " +
-               "(like CUB, Lot 41, or Sage B-04) and press Enter.", "status-note");
+    add("div", "Tap a lot to see its spots, or tap anywhere on the map for the parking nearest that point.", "sub");
+    add("div", "Counts update every few seconds. Grey means our newest reading is too old to trust.", "status-note");
 }
 
 function showRoute() {
@@ -7554,6 +7791,7 @@ function ensureBackgroundMap() {
         backgroundMap.setView([v.lat, v.lon], v.z);
         attachMapClicks(backgroundMap);   // every spot is clickable at once
         attachParkingLayer(backgroundMap);   // every mapped parking lot in view, clickable (partParking)
+        attachLivePins(backgroundMap);       // Stetson's lots with their live counts (partLivePins)
         return backgroundMap;
     });
 }
@@ -7986,7 +8224,7 @@ function trimTileDb() {
 // ---------- where the map opens ----------
 // why: open where the driver last looked (usually where they are), not at a fixed spot the map then jumps away from.
 const VIEW_KEY = "parkfind.mapView";
-const FALLBACK_VIEW = { lat: 28.5889, lon: -81.3420, z: 16 };
+const FALLBACK_VIEW = { lat: 29.0365, lon: -81.3022, z: 17 };   // Stetson's DeLand campus (was Orlando, 50 km away)
 
 function startView() {
     try {
@@ -9116,7 +9354,66 @@ function campusMapInfo(z, parent) {
 }
 """;
 
-        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partTail;
+        String partLivePins = """
+// ---------- live campus lot pins on the real map (DI, 2026-12-02) ----------
+// why: each lot's live free/total is what a driver came for, so it belongs on the map she is looking at,
+//      not only in the list. Since the campus drawing went behind the street map, the pins had no home.
+// boundary: where = markerFor (the drawn lot) through picToGeo; what = lotPinState, the same verdict the list
+//           and the lot window use, so all three always agree. A click opens the same lot window as the list.
+// ugly: positions are only as good as the GEO fit of the drawing (a few metres). var, not const: updateLotPins
+//       runs before this part of the script has run, and must find "no pins yet", not a ReferenceError.
+var livePinLayer = null;
+var livePins = null;
+
+function attachLivePins(map) {
+    livePinLayer = L.layerGroup().addTo(map);
+    livePins = {};
+    zones.forEach(function (z) {
+        const m = markerFor(z);
+        if (!m) return;
+        const c = picToGeo(m.x + m.w / 2, m.y + m.h / 2);
+        const icon = L.divIcon({ className: "lp-wrap", iconSize: null, iconAnchor: [14, 15],
+            html: '<div class="lp"><span class="lp-p">P</span><span class="lp-t"><b class="lp-n"></b>' +
+                  '<span class="lp-name"></span></span></div>' });
+        const mk = L.marker([c.lat, c.lon], { icon: icon, title: lotName(z), riseOnHover: true, keyboard: true });
+        mk.on("click", function () { openForLot(z); });
+        mk.addTo(livePinLayer);
+        livePins[z.id] = { z: z, marker: mk };
+    });
+    syncLivePins();
+    // names only when there is room for them: zoomed in close, or on hover; otherwise P and the count
+    function compact() { map.getContainer().classList.toggle("pins-compact", map.getZoom() < 18); }
+    map.on("zoomend", compact);
+    compact();
+    // first visit (no remembered view): show every Stetson lot, clear of the panel on the left (desktop) or the header (phone)
+    let remembered = null;
+    try { remembered = window.localStorage.getItem(VIEW_KEY); } catch (e) { /* storage blocked: treat as a first visit */ }
+    const pts = Object.keys(livePins).map(function (id) { return livePins[id].marker.getLatLng(); });
+    if (!remembered && pts.length > 0) {
+        const wide = window.innerWidth > 900;
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: wide ? [440, 80] : [24, 70],
+                                             paddingBottomRight: wide ? [150, 70] : [110, 60], maxZoom: 17 });
+    }
+}
+
+function syncLivePins() {
+    if (!livePins) return;
+    Object.keys(livePins).forEach(function (id) {
+        const p = livePins[id];
+        const box = p.marker.getElement();
+        if (!box) return;
+        const st = lotPinState(p.z);
+        box.style.display = st === null ? "none" : "";
+        if (st === null) return;
+        const pill = box.querySelector(".lp");
+        pill.className = "lp " + st.cls + (permitOk(p.z) ? "" : " no-permit");
+        pill.style.setProperty("--pin", PIN_HEX[st.cls]);
+        box.querySelector(".lp-n").textContent = st.label;
+        box.querySelector(".lp-name").textContent = shortName(p.z).replace(/ · Lot [0-9A-Za-z]+$/, "");
+    });
+}
+""";
+        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partLivePins + partTail;
 
         return page.replace("__LAYOUT_JSON__", buildLayoutJson(layout));
     }

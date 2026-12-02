@@ -71,3 +71,19 @@ verified: quick and slow feeds both return 120 stalls; CORS allows http://localh
   open: Michigan Ave check skipped on this laptop (no PKLot in data/); needs a laptop with the photos.
   → BD, DK: S0 join check = python run.py · tests/score_day.py · tests/test_contention.py · tests/test_stale.py ·
     tests/test_server_smoke.py · the page on DK's phone.
+
+2026-12-02 · UI redesign (branch ui-redesign, from main) · WebPage, at the team's request (DK's file: DK please review)
+  look: one design layer appended at the end of the CSS ("ParkFind 2"); no earlier rule removed. Asphalt ink + sign yellow
+        for "go" buttons; live colours only for live data; Public Sans + Overpass Mono (Google Fonts, system fallback).
+        Desktop: one panel on the left (brand, live clock, search, filters in one row, then lots, location, help); the rest
+        is map; Sign in top right; the lot window and sign-in box open in front of the panel.
+        Phone: compact header (logo, Sign in, search, live clock, filters in one scrolling row), map, then a sheet with the lots.
+  behaviour: (1) live lot pins are back on the map: since the campus drawing went behind the street map, free/total per
+        lot showed only in the list. partLivePins puts a pin per lot on the real map (markerFor -> picToGeo), coloured by
+        lotPinState (same verdict as list and window), click opens the same lot window. Names show when zoomed in or on hover.
+        (2) first visit opened the map on Orlando (FALLBACK_VIEW 28.5889, -81.3420, 50 km away): now Stetson, and the map
+        fits all nine lots clear of the panel. (3) help text shortened; search placeholder shortened.
+  checked: java --source 17 WebPage (Java 21) + server on a simulated day, headless Chromium desktop 1440x900 and iPhone 13:
+           pins show live counts, a pin opens its lot window, the window sits in front, no page errors.
+           Not checked here: real map tiles (blocked in the test workspace).
+  → DK: please review on your laptop and phone; merge into main if you agree.
