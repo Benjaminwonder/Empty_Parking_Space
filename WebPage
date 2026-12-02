@@ -85,7 +85,6 @@ public class WebPage {
         server.createContext("/geo/", new GeoProxy());
         server.setExecutor(Executors.newFixedThreadPool(16));   // the proxies wait on other servers: don't queue pages behind them
         server.start();
-        GeoProxy.warmCampusOutlines();   // campus outlines ready before anyone opens the page
 
         // HTTPS for phones (location and compass need it): only when run.py --phone made a certificate
         String keystore = System.getenv("PARKFIND_HTTPS");
@@ -188,31 +187,6 @@ public class WebPage {
         static final String UA = "ParkFind/1.0 (OpenStreetMap building/parking lookup)";   // Set a real project contact before public deployment
         static final Map<String, Object[]> cache = new java.util.concurrent.ConcurrentHashMap<>();
         static long lastNominatim = 0;
-        static final long BUILDING_TTL = 7 * 86_400_000L;   // buildings rarely change: a week per tile
-
-        // why: the first visitor after a restart should see campus outlines at once, not wait on Overpass.
-        // boundary: the same 0.01-degree tiles (and cache keys) the page asks for, around campus only; one at a time.
-        // ugly: tiles already on disk come back instantly; a fetch that fails is simply left for the page to ask again.
-        static void warmCampusOutlines() {
-            Thread warm = new Thread(() -> {
-                for (int ty = 2902; ty <= 2904; ty++) {
-                    for (int tx = -8132; tx <= -8129; tx++) {
-                        double s = ty / 100.0, w = tx / 100.0, n = (ty + 1) / 100.0, e = (tx + 1) / 100.0;
-                        String key = String.format(java.util.Locale.ROOT, "b:%.4f,%.4f,%.4f,%.4f", s, w, n, e);
-                        try {
-                            long t0 = System.currentTimeMillis();
-                            cached(key, BUILDING_TTL, () -> overpassBuildings(s, w, n, e));
-                            if (System.currentTimeMillis() - t0 > 200) Thread.sleep(1000);   // fetched: be gentle
-                        } catch (Exception skip) {
-                            // already reported once by warnOnce; the page asks for it again when needed
-                        }
-                    }
-                }
-            }, "outline-warmup");
-            warm.setDaemon(true);
-            warm.start();
-        }
-
         @Override
         public void handle(HttpExchange ex) throws IOException {
             String path = ex.getRequestURI().getRawPath();
@@ -225,16 +199,8 @@ public class WebPage {
                     if (text.isEmpty() || text.length() > 200) {
                         throw new IllegalArgumentException("q missing or too long");
                     }
-                    body = cached("s:" + text.toLowerCase(), 86_400_000L, () -> nominatim(text));
-                } else if (path.equals("/geo/buildings")) {
-                    double s = Double.parseDouble(q.get("south")), w = Double.parseDouble(q.get("west"));
-                    double n = Double.parseDouble(q.get("north")), e = Double.parseDouble(q.get("east"));
-                    if (n <= s || e <= w || n - s > 0.04 || e - w > 0.04) {
-                        throw new IllegalArgumentException("bad box");
-                    }
-                    String key = String.format(java.util.Locale.ROOT, "b:%.4f,%.4f,%.4f,%.4f", s, w, n, e);
-                    // buildings rarely change: a week before a tile is fetched again (and stale tiles still show at once)
-                    body = cached(key, BUILDING_TTL, () -> overpassBuildings(s, w, n, e));
+                    // s2: answers from the address chain below (older "s:" answers, empties included, are not reused)
+                    body = cached("s2:" + text.toLowerCase(), 86_400_000L, () -> geocode(text));
                 } else if (path.equals("/geo/parking")) {
                     double s = Double.parseDouble(q.get("south")), w = Double.parseDouble(q.get("west"));
                     double n = Double.parseDouble(q.get("north")), e = Double.parseDouble(q.get("east"));
@@ -242,7 +208,7 @@ public class WebPage {
                         throw new IllegalArgumentException("bad box");
                     }
                     String key = String.format(java.util.Locale.ROOT, "p2:%.4f,%.4f,%.4f,%.4f", s, w, n, e);
-                    body = cached(key, 6 * 3_600_000L, () -> overpass(s, w, n, e));
+                    body = cached(key, 3 * 86_400_000L, () -> overpass(s, w, n, e));
                 } else if (path.equals("/geo/reverse")) {
                     double lat = Double.parseDouble(q.get("lat")), lon = Double.parseDouble(q.get("lon"));
                     checkPoint(lat, lon);
@@ -290,7 +256,7 @@ public class WebPage {
 
         // building outlines and parking lots are kept on disk; routes and address lookups only in memory
         static boolean persistent(String key) {
-            return key.startsWith("b:") || key.startsWith("p2:");
+            return key.startsWith("p2:");
         }
 
         static Object[] readPersistentBuildingCache(String key) {
@@ -351,11 +317,11 @@ public class WebPage {
             long now = System.currentTimeMillis();
             if (hit != null && (Long) hit[0] > now) return (byte[]) hit[1];
             if (hit != null && persistent(key)) {
-                refresh(key, ttlMs, load);   // stale outlines (and lots) are still the right shapes: show them now, update quietly
+                refresh(key, ttlMs, load);   // stale lots are still the right shapes: show them now, update quietly
                 return (byte[]) hit[1];
             }
             try {
-                return refresh(key, ttlMs, load).get(120, java.util.concurrent.TimeUnit.SECONDS);
+                return refresh(key, ttlMs, load).get(200, java.util.concurrent.TimeUnit.SECONDS);
             } catch (java.util.concurrent.ExecutionException wrapped) {
                 Throwable cause = wrapped.getCause();
                 throw cause instanceof Exception ? (Exception) cause : wrapped;
@@ -410,6 +376,12 @@ public class WebPage {
 
         static byte[] hedged(List<HttpRequest> all, long staggerMs, long overallMs,
                              java.util.function.Predicate<HttpResponse<byte[]>> good, String what) throws Exception {
+            return hedged(all, staggerMs, overallMs, good, what, false);
+        }
+
+        static byte[] hedged(List<HttpRequest> all, long staggerMs, long overallMs,
+                             java.util.function.Predicate<HttpResponse<byte[]>> good, String what,
+                             boolean everyone) throws Exception {
             long now = System.currentTimeMillis();
             String favourite = lastGood.get(what);
             List<HttpRequest> asks = new ArrayList<>(all);
@@ -420,7 +392,7 @@ public class WebPage {
             for (HttpRequest r : asks) {
                 if (restingUntil.getOrDefault(r.uri().getHost(), 0L) <= now) awake.add(r);
             }
-            if (!awake.isEmpty()) asks = awake;   // everyone resting: try them all, soonest-back first
+            if (!awake.isEmpty() && !everyone) asks = awake;   // everyone resting (or a retry round): all, soonest-back first
             final List<HttpRequest> order = asks;
             final int count = order.size();
             java.util.concurrent.CompletableFuture<byte[]> winner = new java.util.concurrent.CompletableFuture<>();
@@ -470,8 +442,12 @@ public class WebPage {
                 });
             };
             launchNext[0].run();
-            java.util.concurrent.ScheduledFuture<?> ticker = HEDGE.scheduleAtFixedRate(launchNext[0], staggerMs, staggerMs,
-                    java.util.concurrent.TimeUnit.MILLISECONDS);
+            java.util.concurrent.ScheduledFuture<?> ticker = null;
+            if (staggerMs <= 0) {
+                for (int i = 1; i < count; i++) launchNext[0].run();   // all sources at once
+            } else {
+                ticker = HEDGE.scheduleAtFixedRate(launchNext[0], staggerMs, staggerMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
             try {
                 return winner.get(overallMs, java.util.concurrent.TimeUnit.MILLISECONDS);
             } catch (java.util.concurrent.TimeoutException late) {
@@ -480,7 +456,7 @@ public class WebPage {
                 Throwable cause = wrapped.getCause();
                 throw cause instanceof Exception ? (Exception) cause : wrapped;
             } finally {
-                ticker.cancel(false);
+                if (ticker != null) ticker.cancel(false);
                 started.forEach(f -> f.cancel(true));
             }
         }
@@ -490,15 +466,26 @@ public class WebPage {
         // boundary: every Overpass query (outlines, parking, the startup warm-up) goes through these two slots.
         static final java.util.concurrent.Semaphore OVERPASS_SLOTS = new java.util.concurrent.Semaphore(2, true);
 
+        // why: one busy moment on every public server shouldn't fail a request: try again in rounds, the later ones
+        //      asking every server (resting ones too), with a pause between them.
+        // ugly: a request can take up to about two minutes on a very bad day; the page keeps waiting and says so.
+        static final long[] OVERPASS_PAUSES = { 0, 3_000, 10_000 };
+
         static byte[] overpassQuery(String query, String what) throws Exception {
-            if (!OVERPASS_SLOTS.tryAcquire(60, java.util.concurrent.TimeUnit.SECONDS)) {
-                throw new IOException("map queries are queued up; try again shortly");
+            Exception last = new IOException("map queries are queued up");
+            for (int round = 0; round < OVERPASS_PAUSES.length; round++) {
+                if (OVERPASS_PAUSES[round] > 0) Thread.sleep(OVERPASS_PAUSES[round]);   // the slot is free meanwhile
+                if (!OVERPASS_SLOTS.tryAcquire(60, java.util.concurrent.TimeUnit.SECONDS)) continue;
+                try {
+                    return hedged(overpassAsks(query, 30), 4000, 40_000, GeoProxy::overpassGood, what, round > 0);
+                } catch (Exception err) {
+                    last = err;
+                    if (DEBUG) System.err.println(what + ": round " + (round + 1) + " failed: " + causeOf(err));
+                } finally {
+                    OVERPASS_SLOTS.release();
+                }
             }
-            try {
-                return hedged(overpassAsks(query, 30), 5000, 45_000, GeoProxy::overpassGood, what);
-            } finally {
-                OVERPASS_SLOTS.release();
-            }
+            throw last;
         }
 
         // one quiet line per kind of data per minute when a request really failed (every source tried)
@@ -522,11 +509,13 @@ public class WebPage {
             return !tail.contains("runtime error");
         }
 
+        // overpass-api.de is two servers (lz4, z) behind one name: asked by name, each keeps its own limit and rest time
         static final String[] OVERPASS = {
-                "https://overpass-api.de/api/interpreter",
+                "https://lz4.overpass-api.de/api/interpreter",
+                "https://z.overpass-api.de/api/interpreter",
                 "https://overpass.private.coffee/api/interpreter",
                 "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-                "https://overpass.nchc.org.tw/api/interpreter"
+                "https://overpass.osm.jp/api/interpreter"   // public test instance: a spare
         };
 
         static List<HttpRequest> overpassAsks(String query, int timeoutS) {
@@ -560,6 +549,119 @@ public class WebPage {
             return res.body();
         }
 
+        // why: one search box for any US street address, place or ZIP code. OpenStreetMap's search (Nominatim) alone
+        //      often finds nothing for a US street address: the house number isn't mapped, or the ZIP code throws it off.
+        // boundary: answers in Nominatim's shape ([{lat, lon, display_name, place_rank, ...}]) plus "match": address,
+        //           street, zip or place, so the page can say how close the answer is to what was typed. A US street
+        //           address goes to the Census Bureau's geocoder first (free, no key, built from every US address range).
+        // ugly: an address nobody knows can take up to four lookups (about 5 s); Nominatim's 1-per-second rule applies.
+        static final java.util.regex.Pattern HOUSE = java.util.regex.Pattern.compile("^\\s*\\d+[A-Za-z]?(-\\d+)?\\s+\\S.*");
+        static final java.util.regex.Pattern US_TAIL = java.util.regex.Pattern.compile(
+                "(?i).*([,\\s][A-Z]{2}(\\s+\\d{5}(-\\d{4})?)?|\\b\\d{5}(-\\d{4})?|\\b(usa|us|united states))\\s*$");
+        static final java.util.regex.Pattern ZIP = java.util.regex.Pattern.compile("\\b(\\d{5})(-\\d{4})?\\s*$");
+
+        static byte[] geocode(String text) throws Exception {
+            boolean street = HOUSE.matcher(text).matches();
+            boolean us = US_TAIL.matcher(text).matches();
+            if (street && us) {
+                byte[] found = census(text);
+                if (found != null) return found;
+            }
+            byte[] first = nominatim(text);
+            int rank = placeRank(first);
+            if (rank >= 26 || (rank >= 0 && !street)) {
+                return tagged(first, rank >= 30 ? "address" : rank >= 26 ? "street" : "place");
+            }
+            if (street) {
+                // the street without its house number (and ZIP code), then the ZIP code's area
+                String road = text.replaceFirst("^\\s*\\d+[A-Za-z]?(-\\d+)?\\s+", "")
+                                  .replaceFirst("[,\\s]*\\b\\d{5}(-\\d{4})?\\s*$", "");
+                byte[] onStreet = nominatim(road);
+                int r = placeRank(onStreet);
+                if (r >= 0) return tagged(onStreet, r >= 26 ? "street" : "place");
+                java.util.regex.Matcher zip = ZIP.matcher(text);
+                if (zip.find()) {
+                    byte[] area = nominatimGet("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1"
+                            + "&countrycodes=us&postalcode=" + zip.group(1));
+                    if (placeRank(area) >= 0) return tagged(area, "zip");
+                }
+            }
+            return rank >= 0 ? tagged(first, "place") : "[]".getBytes(StandardCharsets.UTF_8);
+        }
+
+        // Nominatim's place_rank of its first answer (26 a street, 30 a house), or -1 when it found nothing
+        static int placeRank(byte[] answer) {
+            String a = new String(answer, StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"place_rank\"\\s*:\\s*(\\d+)").matcher(a);
+            return a.trim().startsWith("[{") && m.find() ? Integer.parseInt(m.group(1)) : -1;
+        }
+
+        static byte[] tagged(byte[] answer, String match) {
+            String a = new String(answer, StandardCharsets.UTF_8);
+            int at = a.indexOf('{');
+            return (a.substring(0, at + 1) + "\"match\":\"" + match + "\"," + a.substring(at + 1)).getBytes(StandardCharsets.UTF_8);
+        }
+
+        static String jsonText(String v) {
+            return v.replace("\\", "\\\\").replace("\"", "\\\"");
+        }
+
+        // "116 N JEFFERSON ST, ROANOKE, VA, 24016" -> "116 N Jefferson St, Roanoke, VA, 24016"
+        // (compass directions and the state code stay in capitals)
+        static String niceCase(String upper) {
+            java.util.Set<String> compass = java.util.Set.of("N", "S", "E", "W", "NE", "NW", "SE", "SW");
+            List<String> parts = new ArrayList<>();
+            for (String part : upper.split(",\\s*")) {
+                if (part.matches("[A-Z]{2}")) {   // the state
+                    parts.add(part);
+                    continue;
+                }
+                StringBuilder out = new StringBuilder();
+                for (String word : part.split(" ")) {
+                    if (out.length() > 0) out.append(' ');
+                    boolean keep = compass.contains(word) || !word.chars().allMatch(Character::isLetter) || word.length() < 2;
+                    out.append(keep ? word : word.charAt(0) + word.substring(1).toLowerCase(java.util.Locale.ROOT));
+                }
+                parts.add(out.toString());
+            }
+            return String.join(", ", parts);
+        }
+
+        // the US Census Bureau's address lookup: null when it has no match (or can't be reached)
+        static byte[] census(String text) {
+            try {
+                String url = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current"
+                        + "&format=json&address=" + java.net.URLEncoder.encode(text, StandardCharsets.UTF_8);
+                HttpRequest req = HttpRequest.newBuilder(URI.create(url)).header("User-Agent", UA)
+                        .timeout(Duration.ofSeconds(12)).GET().build();
+                HttpResponse<byte[]> res = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
+                if (res.statusCode() != 200) return null;
+                return censusAnswer(new String(res.body(), StandardCharsets.UTF_8));
+            } catch (Exception err) {
+                if (DEBUG) System.err.println("Census address lookup failed: " + causeOf(err));
+                return null;
+            }
+        }
+
+        // the Census answer's first match, in the Nominatim-like shape the page reads; null when there is none
+        static byte[] censusAnswer(String a) {
+            {
+                java.util.regex.Matcher addr = java.util.regex.Pattern
+                        .compile("\"matchedAddress\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(a);
+                int coords = a.indexOf("\"coordinates\"");
+                if (!addr.find() || coords < 0) return null;
+                String near = a.substring(coords, Math.min(a.length(), coords + 160));
+                java.util.regex.Matcher x = java.util.regex.Pattern.compile("\"x\"\\s*:\\s*(-?[0-9.]+)").matcher(near);
+                java.util.regex.Matcher y = java.util.regex.Pattern.compile("\"y\"\\s*:\\s*(-?[0-9.]+)").matcher(near);
+                if (!x.find() || !y.find()) return null;
+                String shown = niceCase(addr.group(1));
+                String first = shown.contains(",") ? shown.substring(0, shown.indexOf(',')) : shown;
+                return ("[{\"match\":\"address\",\"source\":\"census\",\"lat\":\"" + y.group(1) + "\",\"lon\":\"" + x.group(1)
+                        + "\",\"place_rank\":30,\"name\":\"" + jsonText(first) + "\",\"display_name\":\"" + jsonText(shown) + "\"}]")
+                        .getBytes(StandardCharsets.UTF_8);
+            }
+        }
+
         static byte[] nominatim(String text) throws Exception {
             return nominatimGet("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q="
                     + java.net.URLEncoder.encode(text, StandardCharsets.UTF_8));
@@ -584,7 +686,7 @@ public class WebPage {
                 asks.add(HttpRequest.newBuilder(URI.create(base + coords + opts)).header("User-Agent", UA)
                         .timeout(Duration.ofSeconds(12)).GET().build());
             }
-            return hedged(asks, 2500, 16_000, res -> res.statusCode() == 200
+            return hedged(asks, 0, 16_000, res -> res.statusCode() == 200
                     && new String(res.body(), StandardCharsets.UTF_8).contains("\"Ok\""), "Route");
         }
 
@@ -599,118 +701,22 @@ public class WebPage {
                     + "nwr[\"building\"=\"parking\"](" + box + ");"
                     + "nwr[\"parking\"~\"^(surface|multi-storey|underground|rooftop)$\"][\"highway\"!~\".\"](" + box + ");"
                     // street parking along roads (new and old OSM schemes)
-                    + "way[\"highway\"][~\"^parking:(both|left|right)$\"~\"" + street + "\"](" + box + ");"
-                    + "way[\"highway\"][~\"^parking:lane:(both|left|right)$\"~\"" + lane + "\"](" + box + ");"
+                    + "way[\"parking:both\"~\"" + street + "\"][\"highway\"](" + box + ");"
+                    + "way[\"parking:left\"~\"" + street + "\"][\"highway\"](" + box + ");"
+                    + "way[\"parking:right\"~\"" + street + "\"][\"highway\"](" + box + ");"
+                    + "way[\"parking:lane:both\"~\"" + lane + "\"][\"highway\"](" + box + ");"
+                    + "way[\"parking:lane:left\"~\"" + lane + "\"][\"highway\"](" + box + ");"
+                    + "way[\"parking:lane:right\"~\"" + lane + "\"][\"highway\"](" + box + ");"
                     + "node[\"amenity\"=\"parking_entrance\"](" + box + ");"
                     + "nwr[\"amenity\"=\"charging_station\"](" + box + ");"
                     + "nwr[\"amenity\"=\"parking_space\"][\"parking_space\"=\"disabled\"](" + box + ");"
-                    + ");out meta geom qt;";
+                    + ");out geom qt;";
             try {
                 return overpassQuery(query, "Parking data");
             } catch (Exception err) {
                 warnOnce("Parking data", err);
                 throw err;
             }
-        }
-
-        // Fetch OSM building footprints for one map tile (the page asks in small tiles, so each answer is quick).
-        static byte[] overpassBuildings(double s, double w, double n, double e) throws Exception {
-            String box = String.format(java.util.Locale.ROOT, "%.6f,%.6f,%.6f,%.6f", s, w, n, e);
-            String query = "[out:json][timeout:25];way[\"building\"](" + box + ");out geom qt;";
-            Exception last;
-            try {
-                return overpassQuery(query, "Building outlines");
-            } catch (Exception ex) {
-                last = ex;
-            }
-            // Overpass is often overloaded. As a final fallback, use the official OSM
-            // API's small-area map endpoint and convert its XML into the JSON shape
-            // consumed by the browser. ParkFind limits building boxes to 0.04 degrees.
-            try {
-                byte[] fallback = osmMapBuildings(s, w, n, e);
-                if (fallback.length > 0) {
-                    if (DEBUG) System.err.println("Building outlines loaded through the OpenStreetMap API fallback.");
-                    return fallback;
-                }
-            } catch (Exception ex) {
-                if (DEBUG) System.err.println("OSM API building fallback failed: " + causeOf(ex));
-            }
-            IOException err = last instanceof IOException ? (IOException) last : new IOException(causeOf(last), last);
-            warnOnce("Building outlines", err);
-            throw err;
-        }
-
-        static byte[] osmMapBuildings(double s, double w, double n, double e) throws Exception {
-            String bbox = String.format(java.util.Locale.ROOT, "%.6f,%.6f,%.6f,%.6f", w, s, e, n);
-            String url = "https://api.openstreetmap.org/api/0.6/map?bbox=" + bbox;
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                    .header("User-Agent", UA)
-                    .timeout(Duration.ofSeconds(15))
-                    .GET().build();
-            HttpResponse<byte[]> res = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
-            if (res.statusCode() != 200 || res.body().length == 0)
-                throw new IOException("OSM API returned HTTP " + res.statusCode());
-
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
-            Document doc = factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(res.body()));
-
-            Map<String, double[]> nodeCoords = new LinkedHashMap<>();
-            NodeList nodes = doc.getElementsByTagName("node");
-            for (int i = 0; i < nodes.getLength(); i++) {
-                Element node = (Element) nodes.item(i);
-                nodeCoords.put(node.getAttribute("id"), new double[] {
-                    Double.parseDouble(node.getAttribute("lat")), Double.parseDouble(node.getAttribute("lon"))
-                });
-            }
-            NodeList ways = doc.getElementsByTagName("way");
-            StringBuilder json = new StringBuilder("{\"elements\":[");
-            int count = 0;
-            for (int i = 0; i < ways.getLength(); i++) {
-                Element way = (Element) ways.item(i);
-                Map<String, String> tags = new LinkedHashMap<>();
-                NodeList tagNodes = way.getElementsByTagName("tag");
-                for (int t = 0; t < tagNodes.getLength(); t++) {
-                    Element tag = (Element) tagNodes.item(t);
-                    tags.put(tag.getAttribute("k"), tag.getAttribute("v"));
-                }
-                if (!tags.containsKey("building")) continue;
-                NodeList nds = way.getElementsByTagName("nd");
-                List<double[]> geom = new ArrayList<>();
-                for (int j = 0; j < nds.getLength(); j++) {
-                    Element nd = (Element) nds.item(j);
-                    double[] point = nodeCoords.get(nd.getAttribute("ref"));
-                    if (point != null) geom.add(point);
-                }
-                if (geom.size() < 3) continue;
-                if (count++ > 0) json.append(',');
-                json.append("{\"type\":\"way\",\"id\":\"").append(jsonEscape(way.getAttribute("id")))
-                    .append("\",\"geometry\":[");
-                for (int j = 0; j < geom.size(); j++) {
-                    if (j > 0) json.append(',');
-                    json.append("{\"lat\":").append(geom.get(j)[0]).append(",\"lon\":")
-                        .append(geom.get(j)[1]).append('}');
-                }
-                json.append("],\"tags\":{");
-                int tagCount = 0;
-                for (Map.Entry<String, String> tag : tags.entrySet()) {
-                    if (tagCount++ > 0) json.append(',');
-                    json.append('\"').append(jsonEscape(tag.getKey())).append("\":\"")
-                        .append(jsonEscape(tag.getValue())).append('\"');
-                }
-                json.append("}}");
-            }
-            json.append("]}");
-            return json.toString().getBytes(StandardCharsets.UTF_8);
-        }
-
-        static String jsonEscape(String value) {
-            return value.replace("\\", "\\\\").replace("\"", "\\\"")
-                    .replace("\n", "\\n").replace("\r", "\\r");
         }
 
         static Map<String, String> params(String raw) {
@@ -3092,6 +3098,45 @@ ol.steps li::before {
 .park-pop .lot-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .park-pop .lot-acts .btn { margin: 0; text-decoration: none; }
 .park-pop .lot-acts .btn.primary { color: #ffffff; }
+/* the filter buttons (All spots, Regular, ADA, EV, Buildings): one under another, on the left side of the map */
+.topbar .chips { display: flex; flex-direction: column; align-items: flex-start; flex-wrap: nowrap; overflow: visible; }
+.topbar .chips .chip-divider { display: none; }
+@media (min-width: 901px) {
+    /* down the map's left edge, under the logo; the spot close-up stays on the right, beside the column */
+    .topbar .chips { left: 16px; right: auto; top: 74px; transform: none; width: auto; max-width: none; gap: 8px; }
+    .closeup { top: 74px; }
+}
+@media (max-width: 900px) {
+    /* floating on the map's left edge, just under the top bar */
+    .topbar .chips { position: absolute; left: 22px; right: auto; top: calc(100% + 12px); margin: 0; padding: 0; gap: 6px;
+                     z-index: 31; pointer-events: none; }
+    .topbar .chips .chip { pointer-events: auto; padding: 6px 11px; font-size: 13px; box-shadow: 0 2px 8px rgba(15,23,42,0.18); }
+    /* the top bar is the buttons' frame and sits a layer above the map, so they float in front of it */
+    .topbar { position: relative; z-index: 30; }
+    .map-box { z-index: 0; }
+}
+/* turn-by-turn banner while navigating */
+.nav-banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5000; width: min(640px, 96vw);
+              background: #1a73e8; color: #ffffff; border-radius: 16px; box-shadow: 0 6px 22px rgba(0,0,0,0.32);
+              display: flex; align-items: center; gap: 14px; padding: 12px 14px; }
+.nav-banner.hidden { display: none; }
+body.navigating .toast { top: 150px; }
+.nav-banner.arrived { background: #15803d; }
+.nav-icon svg { display: block; }
+.nav-text { flex: 1; min-width: 0; }
+.nav-dist { font-size: 28px; font-weight: 700; line-height: 1.1; }
+.nav-instr { font-size: 19px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.nav-sub { font-size: 13px; opacity: 0.88; margin-top: 3px; }
+.nav-btns { display: grid; grid-template-columns: repeat(2, auto); gap: 6px; }
+.nav-btns button { background: rgba(255,255,255,0.2); color: #ffffff; border: 0; border-radius: 10px; padding: 8px 12px;
+                   font-size: 13px; font-weight: 600; cursor: pointer; min-width: 84px; white-space: nowrap; }
+.nav-btns button.nav-zoom { background: #ffffff; color: #1a73e8; }
+@media (max-width: 600px) {
+    /* phones: the directions keep the full width; the buttons go in one row along the bottom */
+    .nav-banner { flex-wrap: wrap; row-gap: 10px; }
+    .nav-btns { flex-basis: 100%; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; }
+    .nav-btns button { min-width: 0; }
+}
 .way-pin { background: #1a73e8; color: #fff; border: 3px solid #fff; border-radius: 50%; width: 30px; height: 30px;
            display: flex; align-items: center; justify-content: center; font: 700 16px/1 Arial, sans-serif;
            box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
@@ -3103,6 +3148,9 @@ ol.steps li::before {
 </head>
 
 <body>
+
+<!-- the turn-by-turn banner: top level, so it shows in front of the search bar and the filter buttons -->
+<div class="nav-banner hidden" id="navBanner" role="status" aria-live="polite"></div>
 
 <div class="topbar" role="banner">
 
@@ -6261,7 +6309,7 @@ function showHelp() {
         return;
     }
 
-    add("div", "Click a P pin to open that lot, or a building to see the lots closest to it. " +
+    add("div", "Click a P pin to open that lot, or anywhere on the map to see the parking closest to that spot. " +
                "The Buildings switch at the top shows every building's name.", "sub");
     add("div", "Each pin's colour and count update every few seconds. Grey means our newest " +
                "data is too old to trust. You can also search for a building, a lot or a spot " +
@@ -7504,31 +7552,19 @@ function ensureBackgroundMap() {
         activateProvider(0);
         const v = startView();   // where you last looked; the fallback only on a first visit
         backgroundMap.setView([v.lat, v.lon], v.z);
-        attachBuildingOutlines(backgroundMap);
+        attachMapClicks(backgroundMap);   // every spot is clickable at once
         attachParkingLayer(backgroundMap);   // every mapped parking lot in view, clickable (partParking)
         return backgroundMap;
     });
 }
 
-// ---------- building outlines ----------
-// why: outlines load in fixed 0.01-degree tiles (about 1 km square), nearest the middle of the screen first, four at a
-//      time, so a new area starts filling in at once, panning only fetches the new edge, and every tile seen before
-//      comes straight back from the server's cache.
-// boundary: asks /geo/buildings once per tile; draws every outline on one shared canvas, so thousands stay smooth.
-// ugly: a tile that fails is retried after 30 s; tiles queued for a view you already left are dropped.
-let buildingLayer = null, buildingTimer = null, buildingSeen = {}, buildingCount = 0, buildingErrorShown = false;
-let buildingShapes = []; // every loaded outline, for click hit-testing
-let buildingRenderer = null;
-const OUTLINE_MIN_ZOOM = 15;
-const TILE = 0.01, TILE_PARALLEL = 3, TILE_MAX_PER_VIEW = 40, BUILDING_CAP = 15000;
-let tileState = {};      // "tx:ty" -> "loading" | "done" | time (ms) before which it is not retried
-let tileRetryTimer = null;
-function outlineWeight(z) { return Math.max(0.8, Math.min(3, 0.8 + (z - 16) * 0.55)); }
-function buildingCentre(geom) {
-    let la = 0, lo = 0;
-    geom.forEach(function (p) { la += p.lat; lo += p.lon; });
-    return { lat: la / geom.length, lon: lo / geom.length };
-}
+// ---------- clicking the map ----------
+// why: every spot on the map is clickable the moment the map shows, anywhere in the world: no building outlines
+//      to download first (that download is what made new areas slow). The street map already draws the buildings.
+// boundary: a click gives a point. Near a Stetson lot it opens that lot's live window; anywhere else, the parking
+//           window for the street address at that point (looked up, then searched).
+// ugly: no building highlight any more; a pin marks the spot clicked. A click on a parking lot opens its details.
+let clickPin = null;
 
 function fetchJson(url) {
     return fetch(url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
@@ -7562,19 +7598,21 @@ function fmtMetres(m) {
 }
 
 
-function pickBuilding(item) {
-    const c = buildingCentre(item.geometry);
-    const g = geoToPic(c.lat, c.lon);
-    const tags = item.tags || {};
-    const official = officialNear(g.u, g.v);
-    const name = tags.name || (official ? official.name : "");
+function pickPoint(lat, lon) {
+    if (backgroundMap) {
+        if (clickPin) clickPin.remove();
+        clickPin = L.circleMarker([lat, lon], { radius: 7, color: "#ffffff", weight: 3, fillColor: "#b45309",
+                                                fillOpacity: 1, interactive: false }).addTo(backgroundMap);
+    }
+    const g = geoToPic(lat, lon);
     const near = closestLots(g.u * S, g.v * S);
     if (near.length > 0 && near[0].metres <= CAMPUS_RANGE_M) {
-        const label = name || "this building";
+        const official = officialNear(g.u, g.v);
+        const label = official ? official.name : "this spot";
         openForBuilding({ name: label, short: label, n: 0, cx: g.u * S, cy: g.v * S });
         return;
     }
-    openParkingNear({ name: name, c: c, tags: tags });
+    openParkingNear({ name: "", c: { lat: lat, lon: lon }, tags: {} });
 }
 
 // ---------- parking near an address ----------
@@ -7591,31 +7629,75 @@ function addressText(a) {
 }
 
 // why: the parking search starts from the clicked building's street address, the place the driver is going.
-// boundary: the building's own address tags when it has them, else Nominatim reverse lookup; that address is then
-//           searched (Nominatim) and its point becomes the spot every lot is measured from.
-// ugly: an address search can land on a same-named street elsewhere; past 400 m we keep the building's own centre.
+// boundary: the address tags when there are any, else one Nominatim reverse lookup; lots are measured from the
+//           clicked spot itself (a typed address brings its own point).
 function lookUpAddress(tags, c) {
     const fromTags = tags["addr:street"] ? addressText(tags) : "";
     const named = fromTags ? Promise.resolve(fromTags)
         : fetchJson("/geo/reverse?lat=" + c.lat.toFixed(5) + "&lon=" + c.lon.toFixed(5)).then(function (r) {
               return (r && addressText(r.address)) || (r && r.display_name) || "";
           });
-    return named.then(function (text) {
-        if (!text) return { text: "", point: null };
-        return fetchJson("/geo/search?q=" + encodeURIComponent(text)).then(function (res) {
-            const hit = Array.isArray(res) ? res[0] : null;
-            if (!hit) return { text: text, point: null };
-            const p = { lat: parseFloat(hit.lat), lon: parseFloat(hit.lon) };
-            return { text: text, point: metresBetween(p.lat, p.lon, c.lat, c.lon) <= 400 ? p : null };
-        }, function () { return { text: text, point: null }; });
+    // the clicked spot is the anchor: searching the address again (a second lookup, a second or more) adds nothing
+    return named.then(function (text) { return { text: text, point: null }; });
+}
+
+// ---------- parking around a spot, from the same saved tiles the map uses ----------
+// why: a search near somewhere already seen answers at once, and a new place fills in tile by tile, nearest first,
+//      instead of waiting for one big query (which could also never be reused).
+// boundary: 0.02-degree tiles (PARK_TILE, partParking): this browser's copy, then the server's cache, then Overpass.
+// ugly: a tile already loading for the map layer may be asked again; the server joins the two into one fetch.
+let parkTilePromise = {};
+
+function parkTileList(c, d) {
+    const list = [];
+    for (let tx = Math.floor((c.lon - d) / PARK_TILE); tx <= Math.floor((c.lon + d) / PARK_TILE); tx++) {
+        for (let ty = Math.floor((c.lat - d) / PARK_TILE); ty <= Math.floor((c.lat + d) / PARK_TILE); ty++) {
+            list.push({ tx: tx, ty: ty, key: tx + ":" + ty,
+                        d: Math.hypot((tx + 0.5) * PARK_TILE - c.lon, (ty + 0.5) * PARK_TILE - c.lat) });
+        }
+    }
+    return list.sort(function (p, q) { return p.d - q.d; });
+}
+
+function loadParkTile(t) {
+    if (parkTiles[t.key] === "done") return Promise.resolve(true);
+    if (parkTilePromise[t.key]) return parkTilePromise[t.key];
+    const url = "/geo/parking?south=" + (t.ty * PARK_TILE).toFixed(4) + "&west=" + (t.tx * PARK_TILE).toFixed(4) +
+                "&north=" + ((t.ty + 1) * PARK_TILE).toFixed(4) + "&east=" + ((t.tx + 1) * PARK_TILE).toFixed(4);
+    const p = tileDbGet("p3:" + t.key).then(function (row) {
+        if (row) {
+            try {
+                registerParking(parseParking(JSON.parse(row.text).elements));
+                parkTiles[t.key] = "done";
+                return true;
+            } catch (e) { /* a damaged copy: fetch it again */ }
+        }
+        return fetch(url).then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.text();
+        }).then(function (text) {
+            registerParking(parseParking(JSON.parse(text).elements));
+            parkTiles[t.key] = "done";
+            tileDbPut("p3:" + t.key, text);
+            return true;
+        });
+    });
+    parkTilePromise[t.key] = p;
+    p.then(function () { delete parkTilePromise[t.key]; }, function () { delete parkTilePromise[t.key]; });
+    return p;
+}
+
+// every lot already loaded within maxM metres of c
+function lotsNear(c, maxM) {
+    return Object.keys(parkLots).map(function (k) { return parkLots[k]; }).filter(function (l) {
+        return metresBetween(c.lat, c.lon, l.lat, l.lon) <= maxM;
     });
 }
 
 // every public parking lot in a box around c (d degrees each way), with its entrances and chargers tied on
 function parkingAround(c, d) {
-    return fetchJson("/geo/parking?south=" + (c.lat - d).toFixed(5) + "&west=" + (c.lon - d).toFixed(5) +
-                     "&north=" + (c.lat + d).toFixed(5) + "&east=" + (c.lon + d).toFixed(5)).then(function (data) {
-        return registerParking(parseParking(data.elements));
+    return Promise.all(parkTileList(c, d).map(loadParkTile)).then(function () {
+        return lotsNear(c, d * 111320 * 1.42);
     });
 }
 
@@ -7635,25 +7717,33 @@ function rankLots(lots, at) {
 // boundary: place = { name, c: {lat, lon}, tags (clicked building), or address + point (searched address) };
 //           the lot search and the address lookup run side by side, and the list re-ranks when the address arrives.
 // ugly: about 1.3 km around first; if that finds nothing, about 4 km. OSM has no live availability.
+// why: the parking closest to a spot (a click, a searched address), and only a finished answer: "no parking here"
+//      is said only once every map area around the spot has really loaded, never because the map was still busy.
+// boundary: lots come from the shared 0.02-degree tiles (loadParkTile): about 1.3 km around first, then out to
+//           about 4 km while fewer than 3 lots are known. Lots already known show at once, marked "so far".
+// ugly: a tile the map servers won't give is asked again (3 s, 6 s, 12 s ... then every 30 s) for as long as the
+//       window is open; the window says it is still loading meanwhile.
 function openParkingNear(place) {
     route = null;
     drawMapRoute();
     markBuilding(null);
     selectedBuilding = null;
-    const label = place.name || "this building";
+    const label = place.name || "this spot";
     const mine = {
         title: "Parking near " + label,
-        sub: "Finding the address and the parking lots closest to it…",
+        sub: "Searching the map for parking near here…",
         from: label,
         lots: [],
-        osm: { state: "loading", lots: [], address: place.address || "", anchor: place.point || place.c }
+        osm: { state: "loading", lots: [], address: place.address || "", anchor: place.point || place.c,
+               note: place.note || "" }
     };
     win = mine;
     openWindow();
 
-    let all = null;
+    let all = [], reach = 1500, settled = false, busy = false, total = 0, done = 0;
+    const countLots = function () { return all.filter(function (l) { return !l.line; }).length; };
     const show = function () {
-        if (win !== mine || all === null) return;
+        if (win !== mine) return;
         const order = rankLots(all, mine.osm.anchor);
         const lotsOnly = order.filter(function (l) { return !l.line; }).slice(0, 3);
         const roads = [];
@@ -7663,28 +7753,74 @@ function openParkingNear(place) {
         lotsOnly.forEach(function (l, i) { l.rankLabel = ["CLOSEST LOT", "2ND CLOSEST", "3RD CLOSEST"][i]; });
         roads.forEach(function (l) { l.rankLabel = "STREET PARKING"; });
         const ranked = lotsOnly.concat(roads);
-        mine.osm.state = "ok";
         mine.osm.lots = ranked;
-        mine.sub = ranked.length > 0
-            ? "The closest parking " + (roads.length ? "lots and street parking" : "lots") + " to " + (mine.osm.address ? "this address" : label) +
-              ". Show me the way draws the drive from where you are."
-            : "No mapped parking lots within about 4 km.";
-        drawOsmLots(ranked, mine.osm.anchor);
+        if (settled) {
+            mine.osm.state = "ok";
+            mine.sub = ranked.length > 0
+                ? "The closest parking " + (roads.length ? "lots and street parking" : "lots") + " to " +
+                  (mine.osm.address ? "this address" : label) + ". Show me the way draws the drive from where you are."
+                : "No parking lots are mapped within about 4 km of here.";
+        } else {
+            mine.osm.state = "loading";
+            const waiting = busy ? "The map service is busy; still loading " + (total - done) + " of " + total + " map areas…"
+                                 : "Searching the map for parking near here…";
+            mine.sub = (ranked.length > 0 ? "Closest found so far. " : "") + waiting;
+        }
+        if (ranked.length > 0) drawOsmLots(ranked, mine.osm.anchor);
         renderWindow();
     };
-    parkingAround(place.c, 0.012).then(function (found) {
-        const lots = found.filter(function (l) { return !l.line; }).length;
-        return lots >= 3 ? found : parkingAround(place.c, 0.035);   // fewer than 3 lots nearby: look about 4 km out
-    }).then(function (found) {
-        all = found;
+    const refresh = function () {
+        all = lotsNear(place.c, reach);
         show();
-    }).catch(function (err) {
-        console.warn("Parking lookup failed:", err);
+    };
+    // one map area, asked again (with growing pauses) until it loads or this window closes
+    const loadTile = function (t) {
+        let pause = 3000;
+        const attempt = function () {
+            if (win !== mine) return Promise.reject(new Error("window closed"));
+            return loadParkTile(t).then(function () {
+                done++;
+                if (done === total) busy = false;   // everything asked for so far has arrived
+                refresh();
+            }, function () {
+                busy = true;
+                show();
+                const wait = pause;
+                pause = Math.min(pause * 2, 30000);
+                return new Promise(function (go) { setTimeout(go, wait); }).then(attempt);
+            });
+        };
+        return attempt();
+    };
+    const loadAll = function (tiles) {
+        total += tiles.length;
+        return Promise.all(tiles.map(loadTile));
+    };
+
+    refresh();   // lots already loaded around here (the map's blue lots): shown straight away, marked "so far"
+    const nearTiles = parkTileList(place.c, 0.012);
+    loadAll(nearTiles).then(function () {
+        refresh();
+        if (countLots() >= 3) return;
+        // fewer than 3 lots within about 1.3 km: look out to about 4 km, nearest areas first, until 3 are known
+        reach = 4000;
+        const nearKeys = nearTiles.map(function (t) { return t.key; });
+        const ring = parkTileList(place.c, 0.035).filter(function (t) { return nearKeys.indexOf(t.key) < 0; });
+        let chain = Promise.resolve();
+        for (let i = 0; i < ring.length; i += 4) {
+            const batch = ring.slice(i, i + 4);
+            chain = chain.then(function () {
+                if (countLots() >= 3) return;
+                return loadAll(batch);
+            });
+        }
+        return chain;
+    }).then(function () {
         if (win !== mine) return;
-        mine.osm.state = "error";
-        mine.sub = "The map service didn't answer. Close this and try again.";
-        renderWindow();
-    });
+        settled = true;   // every area needed has loaded: now the answer is final
+        refresh();
+        prefetchRoutes(mine.osm.lots.slice(0, 3));
+    }, function () { /* the window was closed or replaced: nothing to finish */ });
 
     const addr = place.address !== undefined ? Promise.resolve({ text: place.address, point: place.point || null })
                                              : lookUpAddress(place.tags || {}, place.c);
@@ -7693,11 +7829,7 @@ function openParkingNear(place) {
         mine.osm.address = a.text;
         if (a.point) mine.osm.anchor = a.point;
         if (!place.name && a.text) mine.title = "Parking near " + a.text.split(",")[0];
-        if (all !== null) {
-            show();
-        } else {
-            renderWindow();
-        }
+        show();
     }, function (err) {
         console.warn("Address lookup failed:", err);
     });
@@ -7739,12 +7871,13 @@ function renderOsmWindow() {
         const a = h("div", "answer soft osm-addr", undefined, winBody);
         a.style.flexBasis = "100%";
         h("div", "a-main", o.address, a);
-        h("div", "a-sub", "Parking lots are measured from this address.", a);
+        h("div", "a-sub", o.note || "Parking lots are measured from this address.", a);
     }
     if (o.state === "loading") {
-        h("div", "answer soft", "Checking the map…", winBody);
+        h("div", "answer soft", o.lots.length > 0 ? "Still loading the map around here: closer lots may still appear"
+                                                  : "Checking the map…", winBody);
     } else if (o.lots.length === 0) {
-        h("div", "answer soft", o.state === "error" ? "Couldn't load parking lots" : "No parking lots found nearby", winBody);
+        h("div", "answer soft", "No parking lots mapped nearby", winBody);
     }
     o.lots.forEach(function (lot, i) {
         const box = h("div", "lot-card" + (i === 0 ? " best" : ""), undefined, winBody);
@@ -7774,53 +7907,13 @@ function renderOsmWindow() {
 }
 
 
-function drawBuilding(item) {
-    if (!item.geometry || buildingSeen[item.id]) return;
-    const geom = item.geometry.filter(function (p) { return p && typeof p.lat === "number"; });
-    if (geom.length < 3) return;
-    buildingSeen[item.id] = true;
-    buildingCount++;
-    let minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
-    geom.forEach(function (p) {
-        minLa = Math.min(minLa, p.lat); maxLa = Math.max(maxLa, p.lat);
-        minLo = Math.min(minLo, p.lon); maxLo = Math.max(maxLo, p.lon);
-    });
-    buildingShapes.push({ item: item, geom: geom, box: [minLa, maxLa, minLo, maxLo],
-                          area: (maxLa - minLa) * (maxLo - minLo) });
-    L.polygon(geom.map(function (p) { return [p.lat, p.lon]; }), {
-        renderer: buildingRenderer, interactive: false, color: "#6b4f2a",
-        weight: outlineWeight(backgroundMap.getZoom()), opacity: 0.9, fillColor: "#ddd2c2", fillOpacity: 0.18
-    }).addTo(buildingLayer);
-}
-
-
-// the smallest outline under a point; each outline's box is checked first, so this stays quick with thousands loaded
-function shapeAt(lat, lon) {
-    let best = null;
-    for (let k = 0; k < buildingShapes.length; k++) {
-        const s = buildingShapes[k], b = s.box;
-        if (lat < b[0] || lat > b[1] || lon < b[2] || lon > b[3] || (best !== null && s.area >= best.area)) continue;
-        const g = s.geom;
-        let inside = false;
-        for (let i = 0, j = g.length - 1; i < g.length; j = i++) {
-            if ((g[i].lat > lat) !== (g[j].lat > lat) &&
-                lon < (g[j].lon - g[i].lon) * (lat - g[i].lat) / (g[j].lat - g[i].lat) + g[i].lon) {
-                inside = !inside;
-            }
-        }
-        if (inside) best = s;
-    }
-    return best;
-}
-
-// ---------- outline tiles kept in this browser ----------
-// why: the map should open with its outlines already on it. Every tile ever loaded is kept in this browser
-//      (IndexedDB), so a return visit draws them before any network request; a tile older than 3 days is drawn
-//      at once and quietly refreshed behind it.
-// boundary: stores the server's /geo/buildings answers only (public map data), keyed by tile; at most 400 tiles,
+// ---------- map data kept in this browser ----------
+// why: parking lots seen once draw at once next time, before any network request (partParking refreshes old ones).
+// boundary: stores the server's /geo/parking answers only (public map data), keyed by tile; at most 300 tiles,
 //           oldest dropped first.
 // ugly: private windows or blocked storage just skip the browser copy; the server's own cache still answers fast.
-const TILE_DB = "parkfind-outlines", TILE_FRESH_MS = 259200000, TILE_KEEP = 700;
+const TILE_DB = "parkfind-tiles", TILE_KEEP = 300;
+try { indexedDB.deleteDatabase("parkfind-outlines"); } catch (e) { /* the old outline store, no longer used */ }
 let tileDbPromise = null, tilePuts = 0;
 
 function tileDb() {
@@ -7890,116 +7983,8 @@ function trimTileDb() {
     });
 }
 
-// outlines that arrive before the map exists wait here, then are drawn the moment it does
-let pendingOutlines = [];
-function drawOutlines(elements) {
-    if (buildingLayer === null) {
-        pendingOutlines = pendingOutlines.concat(elements);
-        return;
-    }
-    elements.forEach(drawBuilding);
-}
-
-function resetBuildings() {
-    buildingLayer.clearLayers();
-    buildingShapes = [];
-    buildingSeen = {};
-    buildingCount = 0;
-    Object.keys(tileState).forEach(function (k) { if (tileState[k] === "done") delete tileState[k]; });
-}
-
-// why: one entry point for "these tiles are on screen": the browser copy first (instant), the network for the rest,
-//      nearest the middle of the screen first.
-// boundary: bounds {s, w, n, e} and centre {lat, lon} in degrees; works before the map library has even loaded.
-// ugly: network fetches still queued for a view you have left are dropped, and asked again if you come back.
-let tileWant = {};       // key -> distance from the middle of the screen, for the tiles on screen now
-let netQueue = [], netBusy = 0;
-
-function wantTiles(bounds, centre) {
-    const x0 = Math.floor(bounds.w / TILE), x1 = Math.floor(bounds.e / TILE);
-    const y0 = Math.floor(bounds.s / TILE), y1 = Math.floor(bounds.n / TILE);
-    const list = [];
-    for (let tx = x0; tx <= x1; tx++) {
-        for (let ty = y0; ty <= y1; ty++) {
-            list.push({ tx: tx, ty: ty, key: tx + ":" + ty,
-                        d: Math.hypot((tx + 0.5) * TILE - centre.lon, (ty + 0.5) * TILE - centre.lat) });
-        }
-    }
-    list.sort(function (p, q) { return p.d - q.d; });
-    tileWant = {};
-    list.slice(0, TILE_MAX_PER_VIEW).forEach(function (t) {
-        tileWant[t.key] = t.d;
-        startTile(t);
-    });
-    pumpNet();
-}
-
-function startTile(t) {
-    const st = tileState[t.key];
-    if (st === "done" || st === "loading" || (typeof st === "number" && Date.now() < st)) return;
-    tileState[t.key] = "loading";
-    tileDbGet(t.key).then(function (row) {
-        if (row) {
-            try {
-                drawOutlines(JSON.parse(row.text).elements || []);
-                tileState[t.key] = "done";
-                if (Date.now() - row.t > TILE_FRESH_MS) {
-                    netQueue.push({ t: t, quiet: true });   // shown already; refresh it behind the scenes
-                    pumpNet();
-                }
-                return;
-            } catch (e) { /* a damaged copy: fetch it again below */ }
-        }
-        netQueue.push({ t: t, quiet: false });
-        pumpNet();
-    });
-}
-
-function pumpNet() {
-    const rank = function (job) { return tileWant[job.t.key] !== undefined ? tileWant[job.t.key] : 1e9; };
-    netQueue.sort(function (a, b) { return rank(a) - rank(b); });
-    while (netBusy < TILE_PARALLEL && netQueue.length > 0) {
-        const job = netQueue.shift(), key = job.t.key;
-        if (!job.quiet && tileWant[key] === undefined) {
-            delete tileState[key];   // you moved away before it loaded
-            continue;
-        }
-        netBusy++;
-        const url = "/geo/buildings?south=" + (job.t.ty * TILE).toFixed(4) + "&west=" + (job.t.tx * TILE).toFixed(4) +
-                    "&north=" + ((job.t.ty + 1) * TILE).toFixed(4) + "&east=" + ((job.t.tx + 1) * TILE).toFixed(4);
-        fetch(url).then(function (r) {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.text();
-        }).then(function (text) {
-            drawOutlines(JSON.parse(text).elements || []);
-            tileState[key] = "done";
-            tileDbPut(key, text);
-        }).catch(function (err) {
-            if (job.quiet) return;   // the older copy is still on screen
-            tileState[key] = Date.now() + 30000;
-            clearTimeout(tileRetryTimer);
-            tileRetryTimer = setTimeout(function () { if (backgroundMap) loadBuildings(backgroundMap); }, 30500);
-            if (!buildingErrorShown) {
-                buildingErrorShown = true;
-                showToast("Some buildings unavailable", "Part of the map's building outlines didn't load. Outlines already shown are kept; ParkFind retries in about 30 seconds.");
-            }
-        }).then(function () {
-            netBusy--;
-            pumpNet();
-        });
-    }
-}
-
-function loadBuildings(map) {
-    if (map.getZoom() < OUTLINE_MIN_ZOOM) return;
-    if (buildingCount > BUILDING_CAP) resetBuildings();   // far too many kept: start over with what is on screen
-    const b = map.getBounds().pad(0.1), c = map.getCenter();
-    wantTiles({ s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }, { lat: c.lat, lon: c.lng });
-}
-
 // ---------- where the map opens ----------
-// why: open where the driver last looked (usually where they are), not at a fixed spot the map then jumps away from,
-//      so the outlines fetched for the first view are the ones that stay on screen.
+// why: open where the driver last looked (usually where they are), not at a fixed spot the map then jumps away from.
 const VIEW_KEY = "parkfind.mapView";
 const FALLBACK_VIEW = { lat: 28.5889, lon: -81.3420, z: 16 };
 
@@ -8018,40 +8003,9 @@ function saveView(map) {
     } catch (e) { /* not remembered */ }
 }
 
-// start on the opening view's outlines while the map library is still downloading
-function prefetchOutlines() {
-    const v = startView();
-    if (v.z < OUTLINE_MIN_ZOOM) return;
-    const degPerPx = 360 / (256 * Math.pow(2, v.z));
-    const halfW = window.innerWidth / 2 * degPerPx * 1.1;
-    const halfH = window.innerHeight / 2 * degPerPx * Math.cos(v.lat * Math.PI / 180) * 1.1;
-    wantTiles({ s: v.lat - halfH, w: v.lon - halfW, n: v.lat + halfH, e: v.lon + halfW }, { lat: v.lat, lon: v.lon });
-}
-
-function attachBuildingOutlines(map) {
-    buildingRenderer = L.canvas({ padding: 0.3 });
-    buildingLayer = L.featureGroup().addTo(map);
-    const waiting = pendingOutlines;
-    pendingOutlines = [];
-    waiting.forEach(drawBuilding);   // whatever arrived while the map library was loading
-    map.on("click", function (e) {
-        const hit = shapeAt(e.latlng.lat, e.latlng.lng);
-        if (hit) pickBuilding(hit.item);
-    });
-    let lastMove = null, moveFrame = 0;
-    map.on("mousemove", function (e) {
-        lastMove = e.latlng;
-        if (moveFrame) return;
-        moveFrame = requestAnimationFrame(function () {   // at most once per frame
-            moveFrame = 0;
-            map.getContainer().style.cursor = shapeAt(lastMove.lat, lastMove.lng) ? "pointer" : "";
-        });
-    });
-    map.on("zoomend", function () { buildingLayer.setStyle({ weight: outlineWeight(map.getZoom()) }); });
-    function schedule() { clearTimeout(buildingTimer); buildingTimer = setTimeout(function () { loadBuildings(map); }, 150); }
-    map.on("zoomend moveend", schedule);
+function attachMapClicks(map) {
+    map.on("click", function (e) { pickPoint(e.latlng.lat, e.latlng.lng); });
     map.on("moveend", function () { saveView(map); });
-    loadBuildings(map);   // the first view right away, no wait
 }
 
 function recenterBackgroundMap(lat, lon, label, zoomLevel) {
@@ -8061,7 +8015,6 @@ function recenterBackgroundMap(lat, lon, label, zoomLevel) {
         if (backgroundMarker) backgroundMap.removeLayer(backgroundMarker);
         backgroundMarker = L.marker([lat, lon]).addTo(backgroundMap);
         if (label) backgroundMarker.bindPopup(label);
-        loadBuildings(map);   // start the new area's outlines now, not after the move settles
     }).catch(function (err) {
         console.warn("Background map initialization failed:", err);
         showToast("Map background unavailable", "Map library or tiles could not be loaded. The campus view is still usable.");
@@ -8096,7 +8049,7 @@ function startBackgroundLocation() {
         }).catch(function () { /* no map library: the location still feeds routes */ });
         wayFollow();
     }, function () { /* location declined/unavailable: keep fallback map */ },
-    { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 1000 });   // fresh fixes: navigation follows the car
 }
 
 // Drag empty map space to pan the background map as well as the campus canvas.
@@ -8124,30 +8077,42 @@ function startBackgroundLocation() {
     mapSurface.addEventListener("pointercancel", endDrag);
 })();
 
+// why: any place typed in the search box: a US street address, a place name, a city or a ZIP code.
+// boundary: /geo/search answers with how close it got ("match": address, street, zip or place). A typed street
+//           address always opens its parking window, and says so when only its street or ZIP area was found.
+// ugly: a city or ZIP code typed on its own just moves the map there (parking for a whole town would mean little).
+const MATCH_NOTE = {
+    street: "That house number isn't on the map, so lots are measured from the street.",
+    zip: "That exact address wasn't found, so lots are measured from its ZIP code area.",
+    place: "That exact address wasn't found, so lots are measured from the closest match."
+};
+
 function exploreLocation(text) {
     userMovedMap = true;
     showToast("Updating map", "Searching for " + text + " and moving the map there.");
     fetchJson("/geo/search?q=" + encodeURIComponent(text)).then(function (results) {
         const hit = Array.isArray(results) ? results[0] : null;
         if (!hit) {
-            showToast("Location not found", "Try a street address, city, or ZIP code.");
+            showToast("Location not found", "Check the spelling, or try the street and city without the house number.");
             return;
         }
         document.getElementById("toast").classList.add("hidden");
         const p = { lat: parseFloat(hit.lat), lon: parseFloat(hit.lon) };
-        // a street address or a single place (rank 26+), not a whole town or ZIP code: show its closest parking too
-        const exact = Number(hit.place_rank) >= 26;
-        recenterBackgroundMap(p.lat, p.lon, hit.display_name, exact ? 17 : 15);
+        const typedAddress = /^\\s*\\d+[A-Za-z]?(-\\d+)?\\s+\\S/.test(text);
+        // a street address, or a single place (rank 26+), not a whole town or ZIP code: show its closest parking too
+        const exact = typedAddress || Number(hit.place_rank) >= 26;
+        recenterBackgroundMap(p.lat, p.lon, hit.display_name, exact ? 17 : 14);
         if (exact) {
-            const address = addressText(hit.address) || hit.display_name;
-            openParkingNear({ name: hit.name || address.split(",")[0], c: p, address: address, point: p });
+            const shown = addressText(hit.address) || hit.display_name;
+            const note = typedAddress ? (MATCH_NOTE[hit.match] || "") : "";
+            openParkingNear({ name: typedAddress ? text.split(",")[0].trim() : (hit.name || shown.split(",")[0]),
+                              c: p, address: shown, point: p, note: note });
         }
     }).catch(function () {
-        showToast("Location search failed", "Could not look up that address right now.");
+        showToast("Location search failed", "Could not look up that address right now. Try again in a moment.");
     });
 }
 
-prefetchOutlines();   // before the map library loads: the first outlines are on their way already
 startBackgroundLocation();
 """;
         String partWay = """
@@ -8189,9 +8154,13 @@ function currentPosition() {
             reject(new Error("location unavailable"));
             return;
         }
-        navigator.geolocation.getCurrentPosition(function (pos) {
+        const got = function (pos) {
             resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy || 50 });
-        }, reject, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+        };
+        // a quick rough fix first (a recent one, or Wi-Fi); the precise one only if that fails
+        navigator.geolocation.getCurrentPosition(got, function () {
+            navigator.geolocation.getCurrentPosition(got, reject, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+        }, { enableHighAccuracy: false, timeout: 4000, maximumAge: 300000 });
     });
 }
 
@@ -8225,48 +8194,224 @@ function lotEntry(dest, at) {
     return { lat: best.lat, lon: best.lon };
 }
 
+// ---------- navigating: the road route, a turn banner, voice, following you, rerouting ----------
+// why: "Show me the way" has to be something a driver can follow: the line is exactly the road route (never a
+//      straight line across buildings), the next turn is shown big with a live distance and spoken, the map
+//      follows the car, and leaving the route plans a new one from where you are.
+// boundary: the route comes from /geo/route (OSRM car routing via the page server); location from this browser.
+//           Speech uses the browser's own voice (speechSynthesis); the screen is kept on with a wake lock if allowed.
+// ugly: OSRM ends the route on the road nearest the lot (or its mapped entrance); a lot whose entrance is not on the
+//       map may need a short look around at the end, and the card says how far the lot is from that point.
+const NAV = { follow: true, voice: true, wake: null, hooked: false };
+let navRetry = null;
+const US_UNITS = /^en-US/i.test(navigator.language || "en-US");
+
+// driving distances: feet and miles for US English, metres and kilometres otherwise
+function fmtDrive(m) {
+    if (US_UNITS) {
+        const ft = m * 3.28084;
+        if (ft < 1000) return Math.max(50, Math.round(ft / 50) * 50) + " ft";
+        return (m / 1609.344).toFixed(m < 16093 ? 1 : 0) + " mi";
+    }
+    return m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + " m" : (m / 1000).toFixed(1) + " km";
+}
+
+function sayDist(m) {
+    const words = { ft: "feet", mi: "miles", km: "kilometres", m: "metres" };
+    return fmtDrive(m).replace(/ (ft|mi|km|m)$/, function (all, unit) { return " " + words[unit]; });
+}
+
+function say(text) {
+    if (!NAV.voice || !("speechSynthesis" in window)) return;
+    try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = navigator.language || "en-US";
+        window.speechSynthesis.speak(u);
+    } catch (e) { /* no voice on this browser: the banner still shows it */ }
+}
+
+// the route in the shape navigation needs: points, distance along the route at each point, and each turn's place
+function prepRoute(r) {
+    const pts = r.geometry.coordinates.map(function (c) { return { lat: c[1], lon: c[0] }; });
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+        cum.push(cum[i - 1] + metresBetween(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon));
+    }
+    let last = 0;
+    const steps = ((r.legs && r.legs[0] && r.legs[0].steps) || []).filter(function (s) { return s.maneuver; }).map(function (s) {
+        const loc = { lat: s.maneuver.location[1], lon: s.maneuver.location[0] };
+        let best = last, bestD = Infinity;
+        for (let i = last; i < pts.length; i++) {   // turns come in order along the line
+            const d = metresBetween(loc.lat, loc.lon, pts[i].lat, pts[i].lon);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        last = best;
+        return { s: s, at: best, said: {} };
+    });
+    return { raw: r, pts: pts, cum: cum, total: cum[cum.length - 1], steps: steps, end: pts[pts.length - 1] };
+}
+
+// where you are on the route: the nearest point of the line, how far along it is, and how far off it you are
+function projectOnRoute(R, p) {
+    const k = Math.cos(p.lat * Math.PI / 180) * 111320, kl = 110574;
+    let best = { off: Infinity, idx: 0, along: 0, point: R.pts[0] };
+    for (let i = 0; i < R.pts.length - 1; i++) {
+        const a = R.pts[i], b = R.pts[i + 1];
+        const ax = (a.lon - p.lon) * k, ay = (a.lat - p.lat) * kl, bx = (b.lon - p.lon) * k, by = (b.lat - p.lat) * kl;
+        const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+        const t = len > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+        const off = Math.hypot(ax + t * dx, ay + t * dy);
+        if (off < best.off) {
+            best = { off: off, idx: i, along: R.cum[i] + t * (R.cum[i + 1] - R.cum[i]),
+                     point: { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) } };
+        }
+    }
+    return best;
+}
+
+function navWords(st, w) {
+    return st.s.maneuver.type === "arrive" ? "Arrive at " + w.dest.name : stepWords(st.s);
+}
+
+// the turn arrow: one arrow turned by the maneuver's direction; a ring for roundabouts; a P on arrival
+function arrowSvg(m, arrived) {
+    if (arrived || !m || m.type === "arrive") {
+        return '<svg viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="21" fill="#ffffff"/>' +
+               '<text x="24" y="32" text-anchor="middle" font-size="24" font-weight="700" fill="#1a73e8" font-family="Arial">P</text></svg>';
+    }
+    const ANG = { straight: 0, "slight right": 45, right: 90, "sharp right": 135, uturn: 180,
+                  "sharp left": -135, left: -90, "slight left": -45 };
+    const a = ANG[m.modifier] !== undefined ? ANG[m.modifier] : 0;
+    const round = m.type === "roundabout" || m.type === "rotary" || m.type === "roundabout turn";
+    return '<svg viewBox="0 0 48 48" width="48" height="48">' +
+           (round ? '<circle cx="24" cy="24" r="17" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.6"/>' : '') +
+           '<g transform="rotate(' + a + ' 24 24)"><path d="M24 5 L37 20 H28.5 V43 H19.5 V20 H11 Z" fill="#ffffff"/></g></svg>';
+}
+
+function startNav() {
+    NAV.follow = true;
+    try {
+        if ("wakeLock" in navigator && NAV.wake === null) {
+            navigator.wakeLock.request("screen").then(function (lock) { NAV.wake = lock; }, function () {});
+        }
+    } catch (e) { /* the screen may sleep; navigation still works */ }
+    if (!NAV.hooked && backgroundMap) {
+        NAV.hooked = true;
+        // moving the map by hand stops following you until Re-centre
+        backgroundMap.getContainer().addEventListener("pointerdown", function () {
+            if (way && way.route && NAV.follow) {
+                NAV.follow = false;
+                navUpdate(true);
+            }
+        });
+    }
+}
+
+function stopNav() {
+    clearTimeout(navRetry);
+    const b = document.getElementById("navBanner");
+    b.classList.add("hidden");
+    document.body.classList.remove("navigating");
+    try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) { /* nothing to stop */ }
+    try { if (NAV.wake) NAV.wake.release(); } catch (e) { /* already released */ }
+    NAV.wake = null;
+}
+
+// why: Show me the way should open at once: routes to the lots on screen are fetched before the button is pressed,
+//      and any route asked for in the last 5 minutes is reused.
+// boundary: the start is rounded to about 10 m and the end to about 1 m, so a prefetched route and the click's route
+//           are the same request; the server caches the same way.
+// ugly: a failed request is not remembered, so the next ask tries again.
+const routeMemo = {};
+
+function fetchRoute(from, to) {
+    const url = "/geo/route?from_lat=" + from.lat.toFixed(4) + "&from_lon=" + from.lon.toFixed(4) +
+                "&to_lat=" + to.lat.toFixed(5) + "&to_lon=" + to.lon.toFixed(5);
+    const kept = routeMemo[url];
+    if (kept && Date.now() - kept.t < 300000) return kept.p;
+    const p = fetchJson(url).then(function (data) {
+        const r = data && data.routes && data.routes[0] && data.routes[0].geometry ? data.routes[0] : null;
+        if (r === null) delete routeMemo[url];
+        return r;
+    }, function (err) {
+        delete routeMemo[url];
+        console.warn("Road route failed:", err);
+        return null;
+    });
+    routeMemo[url] = { t: Date.now(), p: p };
+    return p;
+}
+
+// the drive to each of these lots, fetched quietly, only when where you are is already known
+function prefetchRoutes(lots) {
+    if (userLatLng === null) return;
+    lots.forEach(function (lot) {
+        const d = wayDest(lot);
+        fetchRoute(userLatLng, nearestEntrance(d, userLatLng) || d);
+    });
+}
+
 function showWayTo(dest, kind, key, opts) {
     opts = opts || {};
     waySeq = (waySeq || 0) + 1;
     const seq = waySeq;
+    clearTimeout(navRetry);
     const old = way;
-    way = { kind: kind, key: key, dest: dest, from: null, entry: null, layer: old ? old.layer : null,
-            pending: true, fetchedAt: Date.now() };
+    way = { kind: kind, key: key, dest: dest, from: null, layer: old ? old.layer : null, pending: true,
+            fetchedAt: Date.now(), tries: opts.tries || 0, route: old && old.dest === dest ? old.route : null };
     const mine = way;
-    if (!opts.quiet) renderWayCard({ dest: dest, loading: true });
+    if (!opts.quiet) {
+        renderWayCard({ dest: dest, loading: true });
+        ensureBackgroundMap().then(startNav, startNav);
+    }
     currentPosition().then(function (from) {
         if (seq !== waySeq) return;
         mine.from = from;
         mine.gate = nearestEntrance(dest, from);   // a mapped parking entrance, when the lot has one
-        const to = mine.gate || dest;
-        const url = "/geo/route?from_lat=" + from.lat.toFixed(6) + "&from_lon=" + from.lon.toFixed(6) +
-                    "&to_lat=" + to.lat.toFixed(6) + "&to_lon=" + to.lon.toFixed(6);
-        return fetchJson(url).then(function (data) {
-            return data && data.routes && data.routes[0] ? data.routes[0] : null;
-        }, function (err) {
-            console.warn("Road route failed:", err);
-            return null;
-        }).then(function (r) {
+        return fetchRoute(from, mine.gate || dest).then(function (r) {
             if (seq !== waySeq) return;
             mine.pending = false;
             mine.fetchedAt = Date.now();
-            drawWay(mine, r, opts.keepView);
+            if (r === null) {
+                // never a straight line (a driver can't follow one): keep asking until the road route comes
+                if (mine.route === null) drawWay(mine, opts.keepView);
+                if (mine.tries < 10) {
+                    navRetry = setTimeout(function () {
+                        if (way === mine) showWayTo(dest, kind, key, { quiet: true, keepView: true, tries: mine.tries + 1 });
+                    }, 6000);
+                }
+                return;
+            }
+            const fresh = !mine.route;
+            mine.route = prepRoute(r);
+            mine.arrived = false;
+            drawWay(mine, opts.keepView);
+            navUpdate(true);
+            if (fresh && !opts.quiet) {
+                const first = mine.route.steps[0];
+                say((first ? navWords(first, mine) + ". " : "") + "About " + Math.max(1, Math.round(r.duration / 60)) +
+                    " minutes to " + dest.name + ".");
+            }
         });
     }, function () {
         if (seq !== waySeq) return;
         mine.pending = false;   // kept (with no start) so a later location fix can draw it
         renderWayCard(null);
+        stopNav();
         showToast("Turn on location", "Show me the way starts from where you are. Allow location for this page in your browser, then press it again.");
     });
 }
 
-function drawWay(w, r, keepView) {
-    const from = w.from, dest = w.dest;
-    const line = r ? r.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }) : [[from.lat, from.lon]];
-    const roadEnd = { lat: line[line.length - 1][0], lon: line[line.length - 1][1] };
-    w.entry = w.gate ? { lat: w.gate.lat, lon: w.gate.lon } : lotEntry(dest, roadEnd);
-    const lastM = metresBetween(roadEnd.lat, roadEnd.lon, w.entry.lat, w.entry.lon);
-    renderWayCard({ dest: dest, route: r, lastM: lastM, entry: w.entry, from: from, gate: !!w.gate });
+function drawWay(w, keepView) {
+    const dest = w.dest, R = w.route;
+    // how far the lot is from where the road route stops (nothing is drawn across that gap)
+    let gap = 0;
+    if (R) {
+        const at = w.gate ? { lat: w.gate.lat, lon: w.gate.lon } : lotEntry(dest, R.end);
+        gap = metresBetween(R.end.lat, R.end.lon, at.lat, at.lon);
+    }
+    renderWayCard({ dest: dest, route: R, gap: gap, gate: !!w.gate, waiting: !R });
     ensureBackgroundMap().then(function (map) {
         if (way !== w) return;
         if (w.layer) w.layer.remove();
@@ -8280,31 +8425,131 @@ function drawWay(w, r, keepView) {
             L.polygon(dest.pts.map(function (p) { return [p.lat, p.lon]; }),
                       { color: "#1a73e8", weight: 3, fillColor: "#1a73e8", fillOpacity: 0.3, interactive: false }).addTo(layer);
         }
-        const casing = { color: "#ffffff", weight: 11, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false };
-        const blue = { color: "#1a73e8", weight: 6, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false };
-        if (r) {
-            L.polyline(line, casing).addTo(layer);
-            L.polyline(line, blue).addTo(layer);
+        const pin = R ? R.end : (w.gate || dest);
+        if (R) {
+            const line = R.pts.map(function (p) { return [p.lat, p.lon]; });
+            // the whole route in grey underneath; the part still ahead of you in blue on top
+            L.polyline(line, { color: "#ffffff", weight: 12, opacity: 0.95, lineCap: "round", lineJoin: "round", interactive: false }).addTo(layer);
+            L.polyline(line, { color: "#9aa7b8", weight: 7, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }).addTo(layer);
+            w.ahead = L.polyline(line, { color: "#1a73e8", weight: 7, opacity: 1, lineCap: "round", lineJoin: "round",
+                                         interactive: false }).addTo(layer);
+        } else {
+            w.ahead = null;
         }
-        // the last stretch, off the road and into the lot (or the whole way, dashed, when there is no road route)
-        if (lastM > 2) {
-            L.polyline([[roadEnd.lat, roadEnd.lon], [w.entry.lat, w.entry.lon]],
-                       Object.assign({}, blue, { weight: 5, dashArray: r ? "1 9" : "10 10" })).addTo(layer);
-        }
-        L.circleMarker([from.lat, from.lon], { radius: 9, color: "#1a73e8", weight: 4, fillColor: "#ffffff", fillOpacity: 1,
-                                               interactive: false }).addTo(layer);
-        L.marker([w.entry.lat, w.entry.lon], {
+        L.marker([pin.lat, pin.lon], {
             interactive: false, zIndexOffset: 1000,
             icon: L.divIcon({ className: "", html: '<div class="way-pin">P</div>', iconSize: [30, 30], iconAnchor: [15, 15] })
         }).bindTooltip(dest.name, { permanent: true, direction: "right", offset: [16, 0] }).addTo(layer);
         if (!keepView) {
-            map.fitBounds(layer.getBounds().pad(0.1), {
-                paddingTopLeft: [40, 130],
+            const box = layer.getBounds();
+            if (userLatLng) box.extend([userLatLng.lat, userLatLng.lon]);
+            map.fitBounds(box.pad(0.1), {
+                paddingTopLeft: [40, 150],
                 paddingBottomRight: [window.innerWidth > 900 ? 400 : 40, 40],
                 maxZoom: 18
             });
         }
-    }).catch(function () { /* no map library: the card still has the steps */ });
+    }).catch(function () { /* no map library: the card and banner still guide */ });
+}
+
+// called on every location fix (and once when a route arrives)
+function navUpdate(force) {
+    const w = way;
+    if (!w || !w.route || userLatLng === null) return;
+    const R = w.route, me = userLatLng;
+    const pr = projectOnRoute(R, me);
+    // off the route (more than ~40 m, allowing for a poor fix): plan again from here, at most every 8 s
+    if (!force && !w.arrived && !w.pending && pr.off > Math.max(40, Math.min(me.acc || 0, 80)) &&
+        Date.now() - w.fetchedAt > 8000) {
+        say("Rerouting.");
+        showWayTo(w.dest, w.kind, w.key, { quiet: true, keepView: true });
+        return;
+    }
+    const left = Math.max(0, R.total - pr.along);
+    if (!w.arrived && (left < 30 || metresBetween(me.lat, me.lon, R.end.lat, R.end.lon) < 30)) {
+        w.arrived = true;
+        say("You have arrived at " + w.dest.name + ".");
+    }
+    let next = null;
+    for (let i = 0; i < R.steps.length; i++) {
+        const st = R.steps[i];
+        if (st.s.maneuver.type !== "depart" && R.cum[st.at] > pr.along + 5) { next = st; break; }
+    }
+    const toNext = next ? R.cum[next.at] - pr.along : left;
+    renderNavBanner(w, next, toNext, left);
+    if (!w.arrived && next) {
+        const soon = US_UNITS ? 305 : 300;   // about 1,000 ft
+        if (toNext <= 60 && !next.said.now) {
+            next.said.now = next.said.soon = true;
+            say(navWords(next, w));
+        } else if (toNext <= soon && toNext > 150 && !next.said.soon) {
+            next.said.soon = true;
+            const words = navWords(next, w);
+            say("In " + sayDist(toNext) + ", " + words.charAt(0).toLowerCase() + words.slice(1));
+        }
+    }
+    if (w.ahead) {   // the blue line starts where you are
+        w.ahead.setLatLngs([[pr.point.lat, pr.point.lon]].concat(R.pts.slice(pr.idx + 1).map(function (p) { return [p.lat, p.lon]; })));
+    }
+    if (!force && NAV.follow && backgroundMap && !w.arrived) {
+        backgroundMap.setView([me.lat, me.lon], Math.max(backgroundMap.getZoom(), 17), { animate: true });
+    }
+}
+
+function renderNavBanner(w, next, toNext, left) {
+    const b = document.getElementById("navBanner");
+    while (b.firstChild) b.removeChild(b.firstChild);
+    b.classList.remove("hidden");
+    document.body.classList.add("navigating");
+    b.classList.toggle("arrived", !!w.arrived);
+    const icon = h("div", "nav-icon", undefined, b);
+    icon.innerHTML = arrowSvg(next ? next.s.maneuver : null, w.arrived);   // a fixed drawing, no map text in it
+    const txt = h("div", "nav-text", undefined, b);
+    if (w.arrived) {
+        h("div", "nav-dist", "You've arrived", txt);
+        h("div", "nav-instr", w.dest.name, txt);
+    } else {
+        h("div", "nav-dist", fmtDrive(toNext), txt);
+        h("div", "nav-instr", next ? navWords(next, w) : "Continue to " + w.dest.name, txt);
+        const mins = Math.max(1, Math.round(w.route.raw.duration * (left / Math.max(1, w.route.total)) / 60));
+        h("div", "nav-sub", fmtDrive(left) + " · " + mins + " min to " + w.dest.name, txt);
+    }
+    const btns = h("div", "nav-btns", undefined, b);
+    if (!NAV.follow && !w.arrived) {
+        h("button", undefined, "Re-centre", btns).addEventListener("click", function () {
+            NAV.follow = true;
+            if (backgroundMap && userLatLng) backgroundMap.setView([userLatLng.lat, userLatLng.lon], Math.max(backgroundMap.getZoom(), 17));
+            navUpdate(true);
+        });
+    }
+    // one step closer each press; while following you it zooms in on where you are, and keeps that zoom
+    const zoomBtn = h("button", "nav-zoom", "+ Zoom in", btns);
+    zoomBtn.title = "Zoom the map in";
+    zoomBtn.addEventListener("click", function () {
+        if (!backgroundMap) return;
+        const z = Math.min(backgroundMap.getMaxZoom() || 19, backgroundMap.getZoom() + 1);
+        if (NAV.follow && userLatLng) {
+            backgroundMap.setView([userLatLng.lat, userLatLng.lon], z);
+        } else {
+            backgroundMap.setZoom(z);
+        }
+    });
+    if ("speechSynthesis" in window) {
+        h("button", undefined, NAV.voice ? "Voice on" : "Voice off", btns).addEventListener("click", function () {
+            NAV.voice = !NAV.voice;
+            if (!NAV.voice) { try { window.speechSynthesis.cancel(); } catch (e) { /* nothing playing */ } }
+            navUpdate(true);
+        });
+    }
+    h("button", undefined, "End", btns).addEventListener("click", endWay);
+}
+
+function endWay() {
+    if (way && way.kind === "campus" && route !== null) {
+        endRoute();   // ends the campus trip too, which clears this line
+    } else {
+        clearWay();
+    }
 }
 
 function clearWay() {
@@ -8312,6 +8557,7 @@ function clearWay() {
     if (way && way.layer) way.layer.remove();
     way = null;
     renderWayCard(null);
+    stopNav();
 }
 
 const BEARINGS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
@@ -8359,47 +8605,37 @@ function renderWayCard(state) {
     h("div", "way-name", state.dest.name, card);
     if (state.loading) {
         h("div", "way-sum", "Finding the way from where you are…", card);
-    } else if (state.route) {
-        const r = state.route;
-        h("div", "way-sum", fmtMetres(r.distance + state.lastM) + " · about " +
-                            Math.max(1, Math.round(r.duration / 60)) + " min drive", card);
+    } else if (state.waiting) {
+        h("div", "way-sum", "Getting road directions…", card);
+        h("div", "way-note", "The routing service is busy. ParkFind keeps trying; the lot is marked with a P meanwhile.", card);
+    } else {
+        const R = state.route, r = R.raw;
+        h("div", "way-sum", fmtDrive(R.total) + " · about " + Math.max(1, Math.round(r.duration / 60)) + " min drive", card);
         const ol = h("ol", "steps", undefined, card);
-        const steps = (r.legs && r.legs[0] && r.legs[0].steps) || [];
-        steps.forEach(function (s) {
-            if (!s.maneuver || s.maneuver.type === "arrive") return;
+        R.steps.forEach(function (st) {
+            const s = st.s;
+            if (s.maneuver.type === "arrive") return;
             if (s.maneuver.type !== "depart" && s.distance < 1) return;
             const li = h("li", undefined, stepWords(s), ol);
-            if (s.distance >= 1) h("span", "way-dist", " · " + fmtMetres(s.distance), li);
+            if (s.distance >= 1) h("span", "way-dist", " · " + fmtDrive(s.distance), li);
         });
-        h("li", undefined, "Drive into " + state.dest.name + (state.gate ? " by its entrance (the P)" : "") + " and park" +
-                           (state.lastM > 15 ? " (the P is about " + fmtMetres(state.lastM) + " off the road)" : "") + ".", ol);
-    } else {
-        h("div", "way-sum", fmtMetres(metresBetween(state.from.lat, state.from.lon, state.entry.lat, state.entry.lon)) +
-                            " away (straight line)", card);
-        h("div", "way-note", "Road directions aren't available right now, so the dashed line only shows the direction to the lot.", card);
+        h("li", undefined, "Arrive at " + state.dest.name + (state.gate ? " by its entrance (the P)" : " (the P)") + ".", ol);
+        if (state.gap > 40) {
+            h("div", "way-note", "The road ends about " + fmtDrive(state.gap) + " from the lot itself; look for its entrance there.", card);
+        }
     }
     const row = h("div", "trip-actions", undefined, card);
-    const end = h("button", "btn quiet", "End route", row);
-    end.addEventListener("click", function () {
-        if (way && way.kind === "campus" && route !== null) {
-            endRoute();   // ends the campus trip too, which clears this line
-        } else {
-            clearWay();
-        }
-    });
+    h("button", "btn quiet", "End route", row).addEventListener("click", endWay);
 }
 
-// called on every location fix: draw a route that was waiting for a location, or redraw it from where you are now
+// called on every location fix: draw a route that was waiting for a location, then guide from where you are now
 function wayFollow() {
     if (!way || way.pending || userLatLng === null) return;
     if (way.from === null) {
         showWayTo(way.dest, way.kind, way.key, { quiet: true });
         return;
     }
-    if (Date.now() - way.fetchedAt < 15000) return;
-    if (metresBetween(way.from.lat, way.from.lon, userLatLng.lat, userLatLng.lon) < 100) return;
-    if (way.entry && metresBetween(userLatLng.lat, userLatLng.lon, way.entry.lat, way.entry.lon) < 40) return;   // arrived
-    showWayTo(way.dest, way.kind, way.key, { quiet: true, keepView: true });
+    navUpdate(false);
 }
 """;
 
@@ -8723,6 +8959,7 @@ function renderLotInfo(lot, parent) {
 
 // the little window that opens when you click a lot on the map
 function lotPopup(lot) {
+    prefetchRoutes([lot]);
     const box = document.createElement("div");
     box.className = "park-pop";
     h("div", "park-pop-name", parkName(lot), box);
