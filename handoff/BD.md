@@ -614,3 +614,13 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
   - both maps zoom out to the whole world (min zoom 2, wraps around).
   - note: Esri basemaps are for development/demos; pick a production provider before launch. A true 3D globe needs a
     WebGL map library (e.g. MapLibre GL); Leaflet shows the world flat.
+2026-12-02 · tagline instead of the flying logo; left cards fold into a vertical strip
+  - "Parking you can find anywhere": a small pill at the top centre, fades in (0.7 s), readable for ~3 s, gone by 4.5 s
+    (inside WCAG 2.2.2's 5-second limit for anything that moves on its own); once per session, and again only after
+    5+ minutes away from the tab. The logo stays a P that unfolds on hover.
+  - desktop: a ⟨ button on the panel folds the cards into a strip of icons (🚗 trip, ↗ route, P lots with a live
+    colour dot, ◉ location, 🏛 buildings, ? help; only cards that have something to show). Hover unfolds the name,
+    click opens just that card beside the strip, clicking it again or the map closes it, ⟩ brings all back.
+    Remembered in this browser; folds itself once when a demo drive or turn-by-turn starts. Phones keep the sheet.
+  - why left: desktop map products keep the panel top-left (reading order); thumbs matter on phones, where the cards
+    are a bottom sheet and the map controls sit bottom-right.

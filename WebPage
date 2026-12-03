@@ -3493,13 +3493,40 @@ body.door-open .auth-back { z-index: 3200; }
 .logo { cursor: default; }
 .logo-mark { transition: transform .25s ease, box-shadow .25s ease; }
 .logo:hover .logo-mark { transform: rotate(-6deg) scale(1.06); box-shadow: 0 6px 14px rgba(20, 83, 45, .35); }
-.brand-intro { position: fixed; left: 50%; top: 42%; z-index: 4000; display: flex; align-items: center; gap: 16px;
-               padding: 18px 28px 18px 18px; border-radius: 26px; background: #ffffff; pointer-events: none;
-               box-shadow: 0 24px 60px rgba(15, 23, 42, .25); transform: translate(-50%, -50%); }
-.brand-intro .logo-mark { width: 64px; height: 64px; font-size: 38px; border-radius: 18px; }
-.brand-intro b { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink, #0f172a); display: block; }
-.brand-intro small { display: block; font-size: 14px; color: #64748b; font-weight: 600; letter-spacing: .02em; }
-.brand-intro .bi-text { overflow: hidden; white-space: nowrap; }
+/* ---------- the tagline: once, at the top, then gone (WCAG 2.2.2: anything that moves on its own stops within 5 s) ---------- */
+.tagline { position: fixed; top: 18px; left: 50%; z-index: 3400; transform: translate(-50%, -6px); opacity: 0;
+           padding: 9px 20px; border-radius: 999px; background: rgba(15, 23, 42, .86); color: #ffffff;
+           font-size: 15px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; pointer-events: none;
+           box-shadow: 0 10px 30px rgba(15, 23, 42, .22); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+           transition: opacity .7s cubic-bezier(.4, 0, .2, 1), transform .7s cubic-bezier(.4, 0, .2, 1); }
+.tagline.show { opacity: 1; transform: translate(-50%, 0); }
+.tagline .tg-p { display: inline-flex; width: 22px; height: 22px; margin-right: 9px; border-radius: 7px; background: #f5c518;
+                 color: #0f172a; font-weight: 800; align-items: center; justify-content: center; font-size: 13px; vertical-align: -4px; }
+@media (max-width: 760px) { .tagline { top: auto; bottom: 22px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .tagline { transition: opacity .01s; transform: translate(-50%, 0); } }
+/* ---------- the left cards fold into a vertical strip (desktop) ---------- */
+.rail-toggle { position: fixed; z-index: 21; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--line, #e2e6ea);
+               background: #ffffff; box-shadow: var(--shadow-md, 0 6px 16px rgba(22, 32, 42, .15)); cursor: pointer;
+               display: none; align-items: center; justify-content: center; font-size: 16px; font-weight: 800; color: #334155; }
+.rail-toggle:hover { background: #f1f5f9; }
+.rail { position: fixed; left: 16px; z-index: 20; display: none; flex-direction: column; gap: 10px; }
+.rail-btn { display: flex; align-items: center; gap: 0; height: 48px; min-width: 48px; padding: 0 12px; border-radius: 999px;
+            border: 1.5px solid var(--line, #e2e6ea); background: #ffffff; box-shadow: var(--shadow-md, 0 6px 16px rgba(22, 32, 42, .15));
+            cursor: pointer; font: inherit; color: #0f172a; position: relative; transition: gap .25s ease, background .15s; }
+.rail-btn:hover, .rail-btn.on { gap: 10px; }
+.rail-btn.on { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+.rail-ico { width: 22px; text-align: center; font-size: 17px; font-weight: 800; flex: none; }
+.rail-name { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-weight: 700; font-size: 14px;
+             transition: max-width .3s ease, opacity .2s ease; }
+.rail-btn:hover .rail-name, .rail-btn:focus-visible .rail-name { max-width: 200px; opacity: 1; }
+.rail-dot { position: absolute; top: 6px; left: 30px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ffffff; }
+.peek-hide { display: none !important; }
+@media (min-width: 901px) {
+    .rail-toggle { display: flex; }
+    body.railed .side-col { display: none; }
+    body.railed .rail { display: flex; }
+    body.railed.peeking .side-col { display: flex; left: 80px; bottom: auto; max-height: calc(100vh - 260px); }
+}
 /* ---------- filter tabs: icons; hover unfolds the name, the chosen one keeps it ---------- */
 .chip .chip-text { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
                    vertical-align: middle; transition: max-width .3s ease, opacity .2s ease, margin .3s ease; margin-left: -6px; }
@@ -10391,59 +10418,47 @@ function goToMe() {
         String partLook = """
 // ---------- look and feel (BD, 2026-12-02): the brand intro, map styles, the whole world ----------
 
-// why: the brand greets a driver once when the page opens (and again on coming back to the tab), then settles into
-//      the corner as just the P; hovering it (tapping on a phone) unfolds "ParkFind".
-// boundary: one temporary element and the visible .logo elements; nothing else moves.
-// ugly: people who ask their system for less motion get no animation at all.
-var brandHiddenAt = 0;
+// why: the promise, said once where people look first (the top centre), then out of the way. Attention research and
+//      WCAG 2.2.2 agree: a short fade (well under a second), a few seconds to read, gone before 5 s, never looping.
+// boundary: one small element at the top; shown on the first visit of a session and on coming back after 5+ minutes.
+// ugly: reduced-motion users still see it (it's words, not motion), just without the slide.
+var TAGLINE = "Parking you can find anywhere";
+var taglineAwayAt = 0;
 
-function brandIntro() {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        return;
+function showTagline() {
+    let el = document.getElementById("tagline");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "tagline";
+        el.className = "tagline";
+        el.setAttribute("role", "status");
+        const p = document.createElement("span");
+        p.className = "tg-p";
+        p.textContent = "P";
+        el.appendChild(p);
+        el.appendChild(document.createTextNode(TAGLINE));
+        document.body.appendChild(el);
     }
-    const target = Array.prototype.find.call(document.querySelectorAll(".logo .logo-mark"), function (m) {
-        const r = m.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && !m.closest(".brand-intro");
-    });
-    if (!target || !document.body.animate) {
-        return;
-    }
-    const box = document.createElement("div");
-    box.className = "brand-intro";
-    const mark = document.createElement("span");
-    mark.className = "logo-mark";
-    mark.textContent = "P";
-    const words = document.createElement("span");
-    words.className = "bi-text";
-    const name = document.createElement("b");
-    name.textContent = "ParkFind";
-    const tag = document.createElement("small");
-    tag.textContent = "Parking you can trust, anywhere";
-    words.appendChild(name);
-    words.appendChild(tag);
-    box.appendChild(mark);
-    box.appendChild(words);
-    document.body.appendChild(box);
-    const from = box.getBoundingClientRect(), to = target.getBoundingClientRect();
-    const dx = (to.left + to.width / 2) - (from.left + 32 + 18);   // the big P's centre to the small P's centre
-    const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
-    const k = to.width / 64;
-    box.animate([
-        { opacity: 0, transform: "translate(-50%, -50%) scale(.85)" },
-        { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.25 },
-        { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.55 },
-        { opacity: 0.9, transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px)) scale(" + k + ")" }
-    ], { duration: 1700, easing: "cubic-bezier(.6, 0, .2, 1)", fill: "forwards" });
-    words.animate([{ maxWidth: "320px", opacity: 1 }, { maxWidth: "320px", opacity: 1, offset: 0.55 },
-                   { maxWidth: "0px", opacity: 0 }], { duration: 1700, easing: "ease-in", fill: "forwards" });
-    setTimeout(function () { box.remove(); }, 1750);
+    requestAnimationFrame(function () { el.classList.add("show"); });   // fade in over 0.7 s
+    setTimeout(function () { el.classList.remove("show"); }, 3800);     // 3.1 s to read, fade out by 4.5 s
 }
+
+(function () {
+    let seen = false;
+    try {
+        seen = window.sessionStorage.getItem("parkfind.tagline") === "1";
+        window.sessionStorage.setItem("parkfind.tagline", "1");
+    } catch (e) { /* storage blocked: show it, once */ }
+    if (!seen) {
+        setTimeout(showTagline, 600);   // after the page has settled, so it isn't lost in the load
+    }
+})();
 
 document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
-        brandHiddenAt = Date.now();
-    } else if (brandHiddenAt && Date.now() - brandHiddenAt > 2000) {
-        brandIntro();   // welcome back: only after a real switch away, not a flicker
+        taglineAwayAt = Date.now();
+    } else if (taglineAwayAt && Date.now() - taglineAwayAt > 5 * 60 * 1000) {
+        showTagline();   // a real return, not a quick look at another tab
     }
 });
 
@@ -10453,7 +10468,176 @@ document.querySelectorAll(".logo").forEach(function (logo) {
         setTimeout(function () { logo.classList.remove("open"); }, 2500);
     });
 });
-setTimeout(brandIntro, 400);
+
+// ---------- the left cards fold into a vertical strip ----------
+// why: the cards are useful, but on a map the map comes first; folded, each card is one icon, its name unfolds on
+//      hover, and a click opens just that card beside the strip.
+// boundary: the .side-col cards (shows and hides them; their content is untouched); remembered in this browser.
+// ugly: a demo drive or turn-by-turn folds them once by itself so the car has the screen; the driver can reopen.
+var RAIL_CARDS = [
+    { id: "tripCard", ico: "🚗", name: "Your trip" },
+    { id: "wayCard", ico: "↗", name: "Route" },
+    { id: "lotList", ico: "P", name: "Lots right now" },
+    { id: "meCard", ico: "◉", name: "Live location" },
+    { id: "bkey", ico: "🏛", name: "Buildings" },
+    { id: "side", ico: "?", name: "Help" }
+];
+var railPeek = null, railAutoDone = false;
+
+function railStored() {
+    try {
+        return window.localStorage.getItem("parkfind.rail") === "1";
+    } catch (e) {
+        return false;
+    }
+}
+
+function setRail(on, remember) {
+    document.body.classList.toggle("railed", on);
+    if (!on) {
+        closePeek();
+    }
+    if (remember) {
+        try {
+            window.localStorage.setItem("parkfind.rail", on ? "1" : "0");
+        } catch (e) { /* not remembered */ }
+    }
+    drawRail();
+}
+
+function closePeek() {
+    railPeek = null;
+    document.body.classList.remove("peeking");
+    document.querySelectorAll(".side-col > .peek-hide").forEach(function (c) { c.classList.remove("peek-hide"); });
+    drawRail();
+}
+
+function openPeek(id) {
+    if (railPeek === id) {
+        closePeek();
+        return;
+    }
+    railPeek = id;
+    document.body.classList.add("peeking");
+    document.querySelectorAll(".side-col > *").forEach(function (c) { c.classList.toggle("peek-hide", c.id !== id); });
+    drawRail();
+}
+
+function railColour() {
+    let best = null;
+    const rank = { "p-plenty": 3, "p-filling": 2, "p-full": 1, "p-unsure": 0 };
+    zones.forEach(function (z) {
+        const st = lotPinState(z);
+        if (st && (best === null || rank[st.cls] > rank[best])) {
+            best = st.cls;
+        }
+    });
+    return PIN_HEX[best || "p-unsure"];
+}
+
+function drawRail() {
+    let rail = document.getElementById("rail");
+    if (!rail) {
+        rail = document.createElement("div");
+        rail.id = "rail";
+        rail.className = "rail";
+        rail.setAttribute("aria-label", "Panels");
+        document.body.appendChild(rail);
+    }
+    while (rail.firstChild) {
+        rail.removeChild(rail.firstChild);
+    }
+    const open = h("button", "rail-btn", undefined, rail);
+    open.title = "Show all panels";
+    h("span", "rail-ico", "⟩", open);
+    h("span", "rail-name", "Show all panels", open);
+    open.addEventListener("click", function () { setRail(false, true); });
+    RAIL_CARDS.forEach(function (c) {
+        const card = document.getElementById(c.id);
+        if (!card || card.classList.contains("hidden")) {
+            return;   // only cards that have something to show
+        }
+        const b = h("button", "rail-btn" + (railPeek === c.id ? " on" : ""), undefined, rail);
+        b.title = c.name;
+        b.setAttribute("aria-label", c.name);
+        h("span", "rail-ico", c.ico, b);
+        h("span", "rail-name", c.name, b);
+        if (c.id === "lotList") {
+            const dot = h("span", "rail-dot", undefined, b);
+            dot.style.background = railColour();   // room / filling / full, even folded
+        }
+        b.addEventListener("click", function () { openPeek(c.id); });
+    });
+    placeRail();
+}
+
+function placeRail() {
+    const col = document.querySelector(".side-col"), bar = document.querySelector(".topbar");
+    const rail = document.getElementById("rail"), tog = document.getElementById("railToggle");
+    if (!col || !bar || window.innerWidth <= 900) {
+        return;
+    }
+    const top = Math.round(bar.getBoundingClientRect().bottom + 12);
+    if (rail) {
+        rail.style.top = top + "px";
+    }
+    if (tog) {
+        const railed = document.body.classList.contains("railed");
+        tog.style.display = railed ? "none" : "";
+        tog.style.top = (top + 10) + "px";
+        tog.style.left = (16 + col.getBoundingClientRect().width - 15) + "px";
+    }
+    if (document.body.classList.contains("peeking")) {
+        col.style.top = top + "px";
+    }
+}
+
+(function () {
+    const tog = document.createElement("button");
+    tog.id = "railToggle";
+    tog.className = "rail-toggle";
+    tog.title = "Fold the panels away";
+    tog.setAttribute("aria-label", "Fold the panels away");
+    tog.textContent = "⟨";
+    tog.addEventListener("click", function () { setRail(true, true); });
+    document.body.appendChild(tog);
+    setRail(railStored(), false);
+    window.addEventListener("resize", placeRail);
+    setInterval(function () {
+        if (document.body.classList.contains("railed")) {
+            drawRail();    // cards come and go (trip, route) and the lot colour follows the live data
+        }
+        // the car or turn-by-turn gets the screen: fold once, by itself, the first time either starts
+        const driving = (typeof demoDrive !== "undefined" && demoDrive !== null) || document.body.classList.contains("navigating");
+        if (driving && !railAutoDone && !document.body.classList.contains("railed")) {
+            railAutoDone = true;
+            setRail(true, false);
+        }
+        if (!driving) {
+            railAutoDone = false;
+        }
+        placeRail();
+    }, 1500);
+})();
+
+function backgroundMapReady() {
+    return typeof backgroundMap !== "undefined" && backgroundMap !== null;
+}
+
+// a click on the map closes an open card (the map is what the driver came back to)
+function attachRailClose() {
+    backgroundMap.on("click", function () {
+        if (railPeek !== null) {
+            closePeek();
+        }
+    });
+}
+var railCloseTimer = setInterval(function () {
+    if (backgroundMapReady()) {
+        clearInterval(railCloseTimer);
+        attachRailClose();
+    }
+}, 1000);
 
 // ---------- map styles, like Google's: Map, Satellite, Terrain, OpenStreetMap ----------
 // why: drivers read the map in their own language and pick the view that helps (satellite shows the actual lots).
