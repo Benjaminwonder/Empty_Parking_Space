@@ -604,3 +604,13 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
            6th wrong sign-in 429, CORS only for http://localhost:8085; page server: /geo rejects long text, huge boxes
            and non-numbers (400). out/ (accounts, feeds) stays git-ignored.
   open (DK): /geo answers are cached in memory without a size cap; fine for a demo, cap it before a pilot.
+
+2026-12-02 · look and feel (branch demo, new part partLook)
+  - brand: just the P in the corner; hover (tap on phones) unfolds "ParkFind"; a short intro on opening the page and
+    on returning to the tab after 2 s+ flies the full logo into the corner (skipped for reduced-motion users).
+  - filter tabs fold to their icons; hover, focus or choosing one shows its name (title on each for screen readers).
+  - map styles on both maps: Map, Satellite (+ English labels), Terrain (Esri, English worldwide), OpenStreetMap
+    (local names); choice remembered in this browser; a style that won't load falls back to OpenStreetMap.
+  - both maps zoom out to the whole world (min zoom 2, wraps around).
+  - note: Esri basemaps are for development/demos; pick a production provider before launch. A true 3D globe needs a
+    WebGL map library (e.g. MapLibre GL); Leaflet shows the world flat.

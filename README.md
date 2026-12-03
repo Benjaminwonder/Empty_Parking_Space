@@ -143,6 +143,10 @@ Seattle). Each is Stetson's layout moved to that city's centre and runs on Stets
 can show ParkFind working anywhere. They are labelled "Demo" everywhere and are not real sites. Rebuild them
 with `python tools/demo_sites.py`.
 
+**Map styles:** the layers button (above ◎, and bottom right on the front door) switches between Map,
+Satellite and Terrain (English labels everywhere, Esri tiles, fine for demos; a licensed or open provider
+replaces them before a public launch) and OpenStreetMap (local-language names). Zoom out to the whole world.
+
 **On the map:** ◎ (above + / −) or a tap on your blue dot brings the map back to you; during a demo drive it
 follows the car. Start a demo drive from a claimed spot with "Drive there (demo)" (needs `run.py`, which
 starts the server with `--demo`).

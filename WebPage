@@ -3486,6 +3486,47 @@ body.door-open .auth-back { z-index: 3200; }
     .disc-panel { position: relative; left: auto; top: auto; bottom: auto; width: auto; margin: -16px 0 0; border-radius: 20px 20px 0 0;
                   overflow: visible; padding: 8px 14px 24px; }
 }
+/* ---------- the brand: just the P in the corner; hover (or tap) unfolds "ParkFind" ---------- */
+.logo > span:last-child { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+                          vertical-align: middle; transition: max-width .35s ease, opacity .25s ease; }
+.logo:hover > span:last-child, .logo.open > span:last-child { max-width: 240px; opacity: 1; }
+.logo { cursor: default; }
+.logo-mark { transition: transform .25s ease, box-shadow .25s ease; }
+.logo:hover .logo-mark { transform: rotate(-6deg) scale(1.06); box-shadow: 0 6px 14px rgba(20, 83, 45, .35); }
+.brand-intro { position: fixed; left: 50%; top: 42%; z-index: 4000; display: flex; align-items: center; gap: 16px;
+               padding: 18px 28px 18px 18px; border-radius: 26px; background: #ffffff; pointer-events: none;
+               box-shadow: 0 24px 60px rgba(15, 23, 42, .25); transform: translate(-50%, -50%); }
+.brand-intro .logo-mark { width: 64px; height: 64px; font-size: 38px; border-radius: 18px; }
+.brand-intro b { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink, #0f172a); display: block; }
+.brand-intro small { display: block; font-size: 14px; color: #64748b; font-weight: 600; letter-spacing: .02em; }
+.brand-intro .bi-text { overflow: hidden; white-space: nowrap; }
+/* ---------- filter tabs: icons; hover unfolds the name, the chosen one keeps it ---------- */
+.chip .chip-text { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+                   vertical-align: middle; transition: max-width .3s ease, opacity .2s ease, margin .3s ease; margin-left: -6px; }
+.chip:hover .chip-text, .chip.on .chip-text, .chip:focus-visible .chip-text { max-width: 220px; opacity: 1; margin-left: 0; }
+.topbar .chips { flex-wrap: wrap; }
+/* ---------- map style picker (both maps) ---------- */
+.zbtn.layers { display: flex; align-items: center; justify-content: center; }
+.zbtn.layers svg { width: 20px; height: 20px; }
+.lm { position: fixed; z-index: 3500; background: #ffffff; border-radius: 16px; padding: 10px; display: grid;
+      grid-template-columns: repeat(2, 104px); gap: 8px; box-shadow: 0 18px 44px rgba(15, 23, 42, .25);
+      border: 1px solid var(--line, #e2e6ea); }
+.lm.hidden { display: none; }
+.lm-h { grid-column: 1 / -1; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+        color: #6b7280; padding: 2px 4px; }
+.lm button { border: 2px solid transparent; border-radius: 12px; padding: 4px; background: none; cursor: pointer;
+             font: inherit; text-align: left; color: inherit; }
+.lm button:hover { background: #f1f5f9; }
+.lm button.on { border-color: #1b8a3a; }
+.lm img { width: 92px; height: 60px; object-fit: cover; border-radius: 8px; display: block; background: #e2e8f0; }
+.lm b { display: block; font-size: 13px; margin: 4px 2px 0; }
+.lm span { display: block; font-size: 11px; color: #6b7280; margin: 0 2px; }
+.leaflet-control.lm-ctl button { width: 34px; height: 34px; border: 0; background: #ffffff; cursor: pointer;
+                                 display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+.leaflet-control.lm-ctl svg { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: reduce) {
+    .logo > span:last-child, .chip .chip-text { transition: none; }
+}
 .toast { z-index: 3100; }   /* a message must show above the front door too */
 /* desktop: every filter shows (they wrap), the panel starts under the header whatever its height,
    and "All sites" sits next to Sign in. Phones: "All sites" joins the header's first row. */
@@ -7352,7 +7393,8 @@ function drawChips() {
     const sw = h("div", "chip toggle" + (showBuildings ? " on" : ""), undefined, undefined);
     sw.style.setProperty("--chip", swSpec.color);
     chipIcon(swSpec, sw);
-    sw.appendChild(document.createTextNode(showBuildings ? "Buildings: all names" : "Buildings: landmarks"));
+    h("span", "chip-text", showBuildings ? "Buildings: all names" : "Buildings: landmarks", sw);
+    sw.title = showBuildings ? "Buildings: all names" : "Buildings: landmarks";
     sw.addEventListener("click", function () {
         showBuildings = !showBuildings;
         document.body.classList.toggle("show-buildings", showBuildings);
@@ -7364,7 +7406,8 @@ function drawChips() {
         const d = h("div", "chip" + (filter === c.key ? " on" : ""), undefined, chipBox);
         d.style.setProperty("--chip", c.color);
         chipIcon(c, d);
-        d.appendChild(document.createTextNode(c.text));
+        h("span", "chip-text", c.text, d);   // folds to the icon; hover or choosing it shows the name
+        d.title = c.text;
         d.addEventListener("click", function () {
             filter = c.key;
             drawChips();
@@ -8055,30 +8098,9 @@ function loadLeaflet() {
 function ensureBackgroundMap() {
     return loadLeaflet().then(function () {
         if (backgroundMap !== null) return backgroundMap;
-        backgroundMap = L.map("backgroundMap", { zoomControl: false, attributionControl: true });
-        const providers = [
-            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "\u00a9 OpenStreetMap contributors" }),
-            L.tileLayer("https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { maxZoom: 19, attribution: "\u00a9 OpenStreetMap contributors \u00a9 CARTO" }),
-            L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles \u00a9 Esri" })
-        ];
-        let providerIndex = 0, tileErrors = 0, providerSwitching = false;
-        function activateProvider(index) {
-            providerIndex = index; tileErrors = 0; providerSwitching = false;
-            providers[index].addTo(backgroundMap);
-            providers[index].on("tileerror", function () {
-                if (providerSwitching) return;
-                tileErrors++;
-                // A few failures are enough to signal a blocked provider, but avoid reacting to a single tile.
-                if (tileErrors >= 3 && providerIndex < providers.length - 1) {
-                    providerSwitching = true;
-                    backgroundMap.removeLayer(providers[providerIndex]);
-                    activateProvider(providerIndex + 1);
-                } else if (tileErrors >= 6 && providerIndex === providers.length - 1) {
-                    showToast("Map tiles blocked", "All map providers failed to load. Check your network or browser content blockers.");
-                }
-            });
-        }
-        activateProvider(0);
+        backgroundMap = L.map("backgroundMap", { zoomControl: false, attributionControl: true, minZoom: 2,
+                                                 worldCopyJump: true });
+        styleMap(backgroundMap);   // Map / Satellite / Terrain / OpenStreetMap, English labels by default (partLook)
         const v = startView();   // where you last looked; the fallback only on a first visit
         backgroundMap.setView([v.lat, v.lon], v.z);
         attachMapClicks(backgroundMap);   // every spot is clickable at once
@@ -9856,11 +9878,10 @@ function drawDiscoveryMap() {
     }
     if (discMap === null) {
         // a view before any layer: Leaflet can't draw (or later remove) a shape on a map with no view yet
-        discMap = L.map("discMap", { zoomControl: false, worldCopyJump: true, minZoom: 3 }).setView([37.5, -96], 4);
+        discMap = L.map("discMap", { zoomControl: false, worldCopyJump: true, minZoom: 2 }).setView([37.5, -96], 4);
         L.control.zoom({ position: "bottomright" }).addTo(discMap);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
-        }).addTo(discMap);
+        addLayerControl(discMap);
+        styleMap(discMap);
         discSiteLayer = L.layerGroup().addTo(discMap);
         discLotLayer = L.layerGroup().addTo(discMap);
         discMarks = L.layerGroup().addTo(discMap);
@@ -10367,6 +10388,219 @@ function goToMe() {
 }
 
 """;
+        String partLook = """
+// ---------- look and feel (BD, 2026-12-02): the brand intro, map styles, the whole world ----------
+
+// why: the brand greets a driver once when the page opens (and again on coming back to the tab), then settles into
+//      the corner as just the P; hovering it (tapping on a phone) unfolds "ParkFind".
+// boundary: one temporary element and the visible .logo elements; nothing else moves.
+// ugly: people who ask their system for less motion get no animation at all.
+var brandHiddenAt = 0;
+
+function brandIntro() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return;
+    }
+    const target = Array.prototype.find.call(document.querySelectorAll(".logo .logo-mark"), function (m) {
+        const r = m.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && !m.closest(".brand-intro");
+    });
+    if (!target || !document.body.animate) {
+        return;
+    }
+    const box = document.createElement("div");
+    box.className = "brand-intro";
+    const mark = document.createElement("span");
+    mark.className = "logo-mark";
+    mark.textContent = "P";
+    const words = document.createElement("span");
+    words.className = "bi-text";
+    const name = document.createElement("b");
+    name.textContent = "ParkFind";
+    const tag = document.createElement("small");
+    tag.textContent = "Parking you can trust, anywhere";
+    words.appendChild(name);
+    words.appendChild(tag);
+    box.appendChild(mark);
+    box.appendChild(words);
+    document.body.appendChild(box);
+    const from = box.getBoundingClientRect(), to = target.getBoundingClientRect();
+    const dx = (to.left + to.width / 2) - (from.left + 32 + 18);   // the big P's centre to the small P's centre
+    const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+    const k = to.width / 64;
+    box.animate([
+        { opacity: 0, transform: "translate(-50%, -50%) scale(.85)" },
+        { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.25 },
+        { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.55 },
+        { opacity: 0.9, transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px)) scale(" + k + ")" }
+    ], { duration: 1700, easing: "cubic-bezier(.6, 0, .2, 1)", fill: "forwards" });
+    words.animate([{ maxWidth: "320px", opacity: 1 }, { maxWidth: "320px", opacity: 1, offset: 0.55 },
+                   { maxWidth: "0px", opacity: 0 }], { duration: 1700, easing: "ease-in", fill: "forwards" });
+    setTimeout(function () { box.remove(); }, 1750);
+}
+
+document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+        brandHiddenAt = Date.now();
+    } else if (brandHiddenAt && Date.now() - brandHiddenAt > 2000) {
+        brandIntro();   // welcome back: only after a real switch away, not a flicker
+    }
+});
+
+document.querySelectorAll(".logo").forEach(function (logo) {
+    logo.addEventListener("click", function () {   // phones have no hover: a tap unfolds the name for a moment
+        logo.classList.add("open");
+        setTimeout(function () { logo.classList.remove("open"); }, 2500);
+    });
+});
+setTimeout(brandIntro, 400);
+
+// ---------- map styles, like Google's: Map, Satellite, Terrain, OpenStreetMap ----------
+// why: drivers read the map in their own language and pick the view that helps (satellite shows the actual lots).
+// boundary: the tile layers of the two maps (front door and campus); remembers the choice in this browser only.
+// ugly: Esri's tiles label in English worldwide but are licensed for development and demos; a paid or open
+//       provider replaces them before a public launch. OpenStreetMap's own tiles name places in the local language.
+var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+var BASEMAPS = {
+    streets: { name: "Map", note: "English labels", layers: [[ESRI + "World_Street_Map/MapServer/tile/{z}/{y}/{x}", "Tiles &copy; Esri", 19]],
+               thumb: ESRI + "World_Street_Map/MapServer/tile/6/26/17" },
+    satellite: { name: "Satellite", note: "with English labels",
+                 layers: [[ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", "Imagery &copy; Esri, Maxar, Earthstar Geographics", 19],
+                          [ESRI + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", "", 19],
+                          [ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", "", 19]],
+                 thumb: ESRI + "World_Imagery/MapServer/tile/6/26/17" },
+    terrain: { name: "Terrain", note: "hills and land", layers: [[ESRI + "World_Topo_Map/MapServer/tile/{z}/{y}/{x}", "Tiles &copy; Esri", 19]],
+               thumb: ESRI + "World_Topo_Map/MapServer/tile/6/26/17" },
+    osm: { name: "OpenStreetMap", note: "local-language names", layers: [["https://tile.openstreetmap.org/{z}/{x}/{y}.png", "&copy; OpenStreetMap contributors", 19]],
+           thumb: "https://tile.openstreetmap.org/6/17/26.png" }
+};
+var basemapKey = "streets";
+try {
+    basemapKey = window.localStorage.getItem("parkfind.basemap") || "streets";
+} catch (e) { /* storage blocked: the default style */ }
+if (!BASEMAPS[basemapKey]) {
+    basemapKey = "streets";
+}
+var styledMaps = [];
+
+function setBasemap(map, key) {
+    if (map._pfBase) {
+        map._pfBase.forEach(function (l) { map.removeLayer(l); });
+    }
+    let errors = 0;
+    map._pfBase = BASEMAPS[key].layers.map(function (spec, i) {
+        const layer = L.tileLayer(spec[0], { maxZoom: 19, maxNativeZoom: spec[2], attribution: spec[1], zIndex: i + 1 });
+        if (i === 0 && key !== "osm") {
+            // a style that won't load (blocked network) falls back to OpenStreetMap rather than a blank map
+            layer.on("tileerror", function () {
+                errors += 1;
+                if (errors === 8) {
+                    setBasemap(map, "osm");
+                    showToast("Map style unavailable", BASEMAPS[key].name + " tiles aren't loading here, so the map " +
+                              "switched to OpenStreetMap.");
+                }
+            });
+        }
+        return layer.addTo(map);
+    });
+}
+
+function styleMap(map) {
+    if (styledMaps.indexOf(map) < 0) {
+        styledMaps.push(map);
+    }
+    map.options.worldCopyJump = true;
+    map.setMinZoom(2);            // zoomed all the way out: the whole world in one view
+    setBasemap(map, basemapKey);
+}
+
+function chooseBasemap(key) {
+    basemapKey = key;
+    try {
+        window.localStorage.setItem("parkfind.basemap", key);
+    } catch (e) { /* not remembered */ }
+    styledMaps.forEach(function (m) { setBasemap(m, key); });
+    hideLayerMenu();
+}
+
+var LAYERS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" ' +
+                  'aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>';
+
+function hideLayerMenu() {
+    const m = document.getElementById("layerMenu");
+    if (m) {
+        m.classList.add("hidden");
+    }
+}
+
+function showLayerMenu(anchor) {
+    let m = document.getElementById("layerMenu");
+    if (!m) {
+        m = document.createElement("div");
+        m.id = "layerMenu";
+        m.className = "lm hidden";
+        m.setAttribute("role", "menu");
+        document.body.appendChild(m);
+        document.addEventListener("click", function (ev) {
+            if (!m.contains(ev.target) && !(ev.target.closest && ev.target.closest(".lm-open"))) {
+                hideLayerMenu();
+            }
+        });
+    }
+    while (m.firstChild) {
+        m.removeChild(m.firstChild);
+    }
+    h("div", "lm-h", "Map style", m);
+    Object.keys(BASEMAPS).forEach(function (key) {
+        const b = h("button", key === basemapKey ? "on" : "", undefined, m);
+        b.setAttribute("role", "menuitemradio");
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.src = BASEMAPS[key].thumb;
+        b.appendChild(img);
+        h("b", undefined, BASEMAPS[key].name, b);
+        h("span", undefined, BASEMAPS[key].note, b);
+        b.addEventListener("click", function () { chooseBasemap(key); });
+    });
+    m.classList.remove("hidden");
+    const r = anchor.getBoundingClientRect(), mr = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(window.innerWidth - mr.width - 8, r.left - mr.width - 10)) + "px";
+    m.style.top = Math.max(8, Math.min(window.innerHeight - mr.height - 8, r.bottom - mr.height)) + "px";
+}
+
+// the campus map's button sits on top of its own zoom stack; the front door gets a matching Leaflet control
+(function () {
+    const zme = document.getElementById("zme");
+    if (zme) {
+        const b = document.createElement("button");
+        b.className = "zbtn layers lm-open";
+        b.id = "zlayers";
+        b.title = "Map style";
+        b.setAttribute("aria-label", "Map style");
+        b.innerHTML = LAYERS_ICON;   // a fixed drawing, no outside text
+        b.addEventListener("click", function (ev) { ev.stopPropagation(); showLayerMenu(b); });
+        zme.parentElement.insertBefore(b, zme);
+    }
+})();
+
+function addLayerControl(map) {
+    const Ctl = L.Control.extend({
+        options: { position: "bottomright" },
+        onAdd: function () {
+            const wrap = L.DomUtil.create("div", "leaflet-bar leaflet-control lm-ctl");
+            const b = L.DomUtil.create("button", "lm-open", wrap);
+            b.title = "Map style";
+            b.setAttribute("aria-label", "Map style");
+            b.innerHTML = LAYERS_ICON;
+            L.DomEvent.disableClickPropagation(wrap);
+            L.DomEvent.on(b, "click", function (ev) { L.DomEvent.stop(ev); showLayerMenu(b); });
+            return wrap;
+        }
+    });
+    new Ctl().addTo(map);
+}
+""";
         String partLivePins = """
 // ---------- live campus lot pins on the real map (DI, 2026-12-02) ----------
 // why: each lot's live free/total is what a driver came for, so it belongs on the map she is looking at,
@@ -10426,7 +10660,7 @@ function syncLivePins() {
     });
 }
 """;
-        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partLivePins + partSites + partTail;
+        String page = part1 + partCss + partBody + part2 + part2b + part3 + partAuth + partExplore + partParking + partWay + partLivePins + partSites + partLook + partTail;
 
         return page.replace("__LAYOUT_JSON__", buildLayoutJson(layout));
     }
