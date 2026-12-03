@@ -624,3 +624,9 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
     Remembered in this browser; folds itself once when a demo drive or turn-by-turn starts. Phones keep the sheet.
   - why left: desktop map products keep the panel top-left (reading order); thumbs matter on phones, where the cards
     are a bottom sheet and the map controls sit bottom-right.
+2026-12-02 · turn-by-turn out of the way
+  - the turn is a small card over the map (centred on the map, not the panel): arrow, distance, street in one line;
+    more than 400 m from the next turn it shrinks to arrow + distance and opens again as the turn nears or on hover.
+  - time, distance and the buttons (◎ re-centre, + zoom, 🔊/🔇 voice, End in red) moved to a slim dark bar at the
+    bottom centre; the card hiding (end of navigation) hides the bar too. Phones: card just under the header.
+  - same buttons and handlers as before (navRelayout only re-arranges what renderNavBanner draws).

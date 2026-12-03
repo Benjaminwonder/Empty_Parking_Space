@@ -3554,6 +3554,40 @@ body.door-open .auth-back { z-index: 3200; }
 @media (prefers-reduced-motion: reduce) {
     .logo > span:last-child, .chip .chip-text { transition: none; }
 }
+/* ---------- turn-by-turn: a small turn card over the map, the trip and its buttons in a bar at the bottom ---------- */
+body .nav-banner { top: 16px; left: calc(50% + 208px); transform: translateX(-50%); width: auto; max-width: min(460px, calc(100vw - 460px));
+                   padding: 10px 18px 10px 12px; gap: 12px; border-radius: 18px; align-items: center; flex-wrap: nowrap;
+                   box-shadow: 0 12px 30px rgba(26, 115, 232, .35); transition: padding .25s ease, max-width .3s ease; }
+body.railed .nav-banner { left: 50%; max-width: min(460px, calc(100vw - 200px)); }
+body .nav-banner .nav-icon svg { width: 44px; height: 44px; }
+body .nav-banner .nav-dist { font-size: 22px; }
+body .nav-banner .nav-instr { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px;
+                              transition: max-width .3s ease, opacity .2s ease; }
+/* far from the next turn: just the arrow and the distance; it opens up as the turn comes close, or on hover */
+body .nav-banner.far { padding: 8px 16px 8px 10px; }
+body .nav-banner.far .nav-icon svg { width: 34px; height: 34px; }
+body .nav-banner.far .nav-dist { font-size: 19px; }
+body .nav-banner.far .nav-instr { max-width: 0; opacity: 0; }
+body .nav-banner.far:hover .nav-instr { max-width: 360px; opacity: 1; }
+.nav-bar { position: fixed; bottom: 18px; left: calc(50% + 208px); transform: translateX(-50%); z-index: 5000; display: flex;
+           align-items: center; gap: 6px; padding: 6px 6px 6px 16px; border-radius: 999px; background: rgba(15, 23, 42, .92);
+           color: #ffffff; box-shadow: 0 12px 30px rgba(15, 23, 42, .3); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+           max-width: calc(100vw - 460px); }
+.nav-bar.hidden { display: none; }
+body.railed .nav-bar { left: 50%; max-width: calc(100vw - 200px); }
+.nav-bar .nav-sub { font-size: 13.5px; font-weight: 600; opacity: 1; margin: 0 6px 0 0; white-space: nowrap; overflow: hidden;
+                    text-overflow: ellipsis; min-width: 0; }
+.nav-bar .nav-btns { display: flex; gap: 4px; grid-template-columns: none; flex: none; }
+.nav-bar .nav-btns button { height: 38px; min-width: 38px; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer;
+                            background: rgba(255, 255, 255, .14); color: #ffffff; font: inherit; font-size: 15px; font-weight: 700; }
+.nav-bar .nav-btns button:hover { background: rgba(255, 255, 255, .26); }
+.nav-bar .nav-btns button.nav-end { background: #dc2626; }
+.nav-bar .nav-btns button.nav-end:hover { background: #b91c1c; }
+@media (max-width: 900px) {
+    body .nav-banner, body.railed .nav-banner { left: 50%; top: 10px; max-width: calc(100vw - 20px); }
+    body .nav-banner .nav-instr { max-width: calc(100vw - 150px); }
+    .nav-bar, body.railed .nav-bar { left: 50%; max-width: calc(100vw - 20px); bottom: 12px; }
+}
 .toast { z-index: 3100; }   /* a message must show above the front door too */
 /* desktop: every filter shows (they wrap), the panel starts under the header whatever its height,
    and "All sites" sits next to Sign in. Phones: "All sites" joins the header's first row. */
@@ -9123,6 +9157,7 @@ function renderNavBanner(w, next, toNext, left) {
         });
     }
     h("button", undefined, "End", btns).addEventListener("click", endWay);
+    navRelayout(toNext, !!w.arrived);   // the turn on top, the trip and buttons in a bar at the bottom (partLook)
 }
 
 function endWay() {
@@ -10638,6 +10673,59 @@ var railCloseTimer = setInterval(function () {
         attachRailClose();
     }
 }, 1000);
+
+// ---------- turn-by-turn, out of the way (BD, 2026-12-02) ----------
+// why: the full-width blue banner covered the map exactly where the driver looks. The turn stays on top (small,
+//      over the map, not over the panel); time, distance and the buttons go to a slim bar at the bottom.
+// boundary: re-arranges what renderNavBanner draws (same buttons, same handlers); decides nothing about the route.
+// ugly: far from the next turn (over 400 m) the card shrinks to the arrow and distance; it opens again as the turn
+//       comes near, or when hovered, so the words are there when they matter.
+var NAV_ICONS = { "Re-centre": ["◎", "Back to following you"], "+ Zoom in": ["+", "Zoom the map in"],
+                  "Voice on": ["🔊", "Voice is on: tap to mute"], "Voice off": ["🔇", "Voice is off: tap to hear turns"],
+                  "End": ["End", "End navigation"] };
+
+function navRelayout(toNext, arrived) {
+    const card = document.getElementById("navBanner");
+    let bar = document.getElementById("navBar");
+    if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "navBar";
+        bar.className = "nav-bar hidden";
+        bar.setAttribute("role", "toolbar");
+        bar.setAttribute("aria-label", "Navigation");
+        document.body.appendChild(bar);
+        // the card's own hide (end of navigation) hides the bar too
+        new MutationObserver(function () {
+            bar.classList.toggle("hidden", card.classList.contains("hidden"));
+        }).observe(card, { attributes: true, attributeFilter: ["class"] });
+    }
+    while (bar.firstChild) {
+        bar.removeChild(bar.firstChild);
+    }
+    const sub = card.querySelector(".nav-sub"), btns = card.querySelector(".nav-btns");
+    if (sub) {
+        bar.appendChild(sub);
+    }
+    if (btns) {
+        btns.querySelectorAll("button").forEach(function (b) {
+            const words = b.textContent.trim(), spec = NAV_ICONS[words];
+            if (spec) {
+                b.textContent = spec[0];
+                b.title = spec[1];
+                b.setAttribute("aria-label", spec[1]);
+            }
+            if (words === "End") {
+                b.classList.add("nav-end");
+            }
+        });
+        bar.appendChild(btns);
+    }
+    card.classList.toggle("far", !arrived && toNext > 400);
+    // phones: the header stays on top, so the turn card sits just under it, over the map, never over the buttons
+    const bar0 = document.querySelector(".topbar");
+    card.style.top = window.innerWidth <= 900 && bar0 ? Math.max(10, Math.round(bar0.getBoundingClientRect().bottom + 8)) + "px" : "";
+    bar.classList.toggle("hidden", card.classList.contains("hidden"));
+}
 
 // ---------- map styles, like Google's: Map, Satellite, Terrain, OpenStreetMap ----------
 // why: drivers read the map in their own language and pick the view that helps (satellite shows the actual lots).
