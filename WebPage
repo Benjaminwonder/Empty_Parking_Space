@@ -10026,7 +10026,12 @@ function drawSitePins() {
                 title: g.sites.map(function (s) { return s.name; }).join(", "), riseOnHover: true });
             mk.on("add", function () {
                 const live = g.sites.find(function (s) { return s.site_id === PAGE_SITE; }) || g.sites[0];
-                mk.getElement().querySelector("b").textContent = (live.site_id === PAGE_SITE ? "Stetson" : siteShort(live)) + " area";
+                const name = live.site_id === PAGE_SITE ? "Stetson" : siteShort(live);
+                // zoomed far out one pill can swallow Pittsburgh into "Stetson": only call it an area when it is one (~200 km)
+                const lats = g.sites.map(function (s) { return s.centre.lat; }), lngs = g.sites.map(function (s) { return s.centre.lng; });
+                const local = Math.max.apply(null, lats) - Math.min.apply(null, lats) < 2 && Math.max.apply(null, lngs) - Math.min.apply(null, lngs) < 2;
+                mk.getElement().querySelector("b").textContent = local ? name + " area" : name + " + " + (g.sites.length - 1) + " more";
+                mk.getElement().querySelector("i").textContent = local ? "sites" : "";
             });
             mk.on("click", function () {
                 discMap.flyToBounds(L.latLngBounds(g.sites.map(function (s) { return [s.centre.lat, s.centre.lng]; })).pad(0.6),

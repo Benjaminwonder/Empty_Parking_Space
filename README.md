@@ -48,75 +48,103 @@ You  →  filter constraints (ADA / EV / height / vehicle)
 
 ---
 
-## Run it (about ten minutes)
+## Quick start (about ten minutes)
 
-You need Python 3.10 or newer. Nothing else to install.
+**You need**
+
+- Python 3.10 or newer (nothing to `pip install` for the demo)
+- Java 17 or newer for the map page (check with `java --version`; free JDKs at [adoptium.net](https://adoptium.net))
+- Git, and an internet connection for the map tiles and road directions (without it the page draws its own campus map)
+
+**Get it and run it**
 
 ```
 git clone https://github.com/Benjaminwonder/Empty_Parking_Space.git
 cd Empty_Parking_Space
-python --version
-python sim.py
+python run.py
 ```
 
 On Windows, if `python` is not found, use `py`.
 
-You should see one line every 30 simulated minutes, 06:30 to 09:30 lot time, showing how full
-each of the nine lots is, ending with `lots=9  stalls=200  arrivals=163  departures=30  events=14223`.
-The run writes:
+`run.py` makes a simulated day of parking data (06:30 onward, lot time), starts the data server (port 8765)
+and the map page (port 8085), and opens http://localhost:8085. The terminal shows a live board: campus time
+and free spots per lot. When the recorded day ends it starts again from the morning. **Ctrl+C stops everything.**
+The first start takes a little longer because Java compiles the page.
 
-- `out/try/feed.jsonl`: the sensor reports, one per line (what ParkFind reads)
-- `out/try/truth.json`: what was really true each tick (tests only)
+| Option | What it does |
+| --- | --- |
+| `--speed 60` | Replay faster (default 10: ten campus minutes per real minute) |
+| `--fresh` | Make a new day of data first |
+| `--phone` | Also serve the page over HTTPS for a phone on the same Wi-Fi (see [On a phone](#on-a-phone)) |
+| `--no-browser` | Don't open the browser |
+| `--quiet` | No live board |
 
-A hand run always writes `out/try` (or the folder you give with `--out`), never `out/latest`:
-that folder belongs to `run.py`, which skips rebuilding anything that looks newer than its inputs.
+If it says a port is already in use, an earlier ParkFind is still running: close that window or Ctrl+C it.
+The servers' own output goes to `out/logs/`.
 
-To check a played day against the truth (photo lots use the people's labels on each photo):
+---
+
+## A tour of the demo
+
+**The front door.** The page opens on the whole ParkFind network on one map. Every site has a pin you can tap
+even with the whole country in view; pins that would overlap merge into one ("4 sites") that zooms in when
+tapped. One search box covers every site, every Stetson lot, building and spot (try `Sage B-04`), and any place:
+pick a city and the list re-sorts by the sites nearest to it. Tap Stetson University (the live site) to fly in.
+**All sites** (top right) brings you back.
+
+**Demo campuses.** Austin, Boulder, Atlanta, Pittsburgh and Seattle are Stetson's layout moved to each city and
+running on Stetson's simulated day, so a demo can show ParkFind anywhere. They are labelled "Demo" everywhere and
+are not real sites. Rebuild them with `python tools/demo_sites.py`.
+
+**Inside a campus.**
+
+- **Lots right now** (left) lists lots by room. Click one: it leads with the best spot for your car and how old
+  that sighting is. Stalls show free, taken, held or unknown. Lots that only count cars (an hourly count, a gate)
+  show counts row by row with their age, never a guessed stall.
+- **Claim this spot** holds it so nobody else is sent there, for about as long as your drive takes (4 to 15
+  minutes). If no car arrives in time, it is released and you are told.
+- **Drive there (demo)** drives your dot along the route. At a camera lot the camera sees your car arrive and
+  confirms you're parked; if a recorded car takes your spot on the way, you're moved to the next best spot.
+- **Navigation:** a small turn card over the map (arrow, distance, street; it shrinks to just the arrow between
+  far-apart turns) and a bottom bar with the trip, re-centre, zoom, voice and End.
+- **The left strip:** the ⟨ button folds the left cards into a vertical icon strip; hover shows names, a click
+  opens just that card. It folds by itself when a drive starts.
+- **Map controls** (bottom right): layers (Map, Satellite, Terrain with English labels, or OpenStreetMap),
+  ◎ back to you, + / −, Fit. You can zoom out to the whole world.
+- **Sign in** (top right) is optional: an email and an 8+ character password, and ParkFind remembers your name
+  and permit. Everything works signed out.
+- **Filters** under the search: regular, ADA, EV, and building labels.
+
+Two features are built but off by default: add `?features=findMyCar,permits` to the page address to try
+Find my car and Parking as (permit).
+
+### On a phone
+
+`python run.py --phone` also serves the page over HTTPS at the laptop's Wi-Fi address (printed at start, e.g.
+https://192.168.1.23:8443) with a certificate it makes once with Java's keytool. Phones give location and the
+compass only to HTTPS pages. The phone warns once that the connection isn't private (our own demo certificate):
+accept it. Windows may ask to let Java on private networks: allow it.
+
+---
+
+## Run the pieces by hand
+
+The simulator alone:
 
 ```
-python tests/score_day.py --run out/try
+python sim.py
 ```
 
-Without `--run` it checks `out/latest`, the day `run.py` built (below).
-
-It prints one row per lot and exits 1 if any lot named a spot that was really taken more than 5% of the time.
-
-Two runs the team uses:
+One line every 30 simulated minutes, ending with `lots=9  stalls=200  arrivals=163  departures=30  events=14223`.
+It writes `out/try/feed.jsonl` (the sensor reports ParkFind reads) and `out/try/truth.json` (what was really true;
+tests only). A hand run never writes `out/latest`, which belongs to `run.py`.
 
 ```
-python sim.py --cadence continuous --out out/quick
-python sim.py --cadence periodic_15min,hourly --out out/slow
+python sim.py --cadence continuous --out out/quick           # every lot gets live cameras
+python sim.py --cadence periodic_15min,hourly --out out/slow  # only slow feeds: same morning, far less certainty
 ```
 
-Without `--cadence`, each lot uses its own sensors from `campus.json`: some live cameras, some
-slow snapshots, one gate counter. With it, every lot gets the same sensor: the first line gives the
-whole campus live cameras, the second only slow feeds. Same morning, very different certainty.
-
-Where things live:
-
-- `sim.py`: the fake lot and its fake sensors
-- `campus.json`: the nine lots (200 stalls) everyone reads; each stands for a real Stetson lot (`official_lot`, `permits`)
-- `parkfind/`: the program itself: `event.py` (the update format), `clock.py` (what time it is),
-  `lastseen.py` (what every stall last looked like), `guidance.py` (where to send a driver),
-  `claims.py` (who holds which spot), `server.py` (serves it all to the page)
-- `WebPage`: the map drivers use (Java, served at http://localhost:8085)
-- `BRIDGES.md` and `handoff/`: how the team splits and hands off work
-
-### See it in the browser
-
-One command, from the repo folder (needs Java 17 or newer for the page):
-
-```
-python run.py
-```
-
-It makes a day of data if there is none, starts the data server and the page, opens your browser,
-and shows a live board in the terminal (campus time and free spots per lot). When the recorded day
-ends it starts again from the morning. Ctrl+C stops everything. Options: `--fresh` (new day of data),
-`--speed 60` (faster), `--no-browser`, `--quiet`. The servers' own output goes to `out/logs/`.
-
-Nearly the same thing by hand, in three terminals, all in the repo folder. This day is simulated
-everywhere: the camera lots (real photos) only come from `run.py`.
+The three processes `run.py` starts, in three terminals:
 
 ```
 python sim.py --minutes 900
@@ -124,116 +152,83 @@ python -m parkfind.server --run out/try --speed 10
 java --source 17 WebPage
 ```
 
-Then open http://localhost:8085. The simulator writes a full day from 06:30 lot time; the server
-replays it ten times faster than real time (so an 8-minute hold takes 48 seconds); the
-page asks for fresh status every five seconds.
-To freeze the morning at one moment instead, start the server with
-`--now 2026-09-21T08:15:00-04:00 --speed 0`.
+To freeze the morning at one moment, start the server with `--now 2026-09-21T08:15:00-04:00 --speed 0`.
 
-The page opens on the front door: the whole ParkFind network on one open map (Leaflet + OpenStreetMap; the
-tiles need internet). Every site has a pin you can tap even with the whole country in view; sites that would
-overlap merge into one pin ("4 sites") that zooms in when tapped. One search box covers every site, every
-Stetson lot, building and spot (e.g. "Sage B-04"), and, as the last choice, any place: pick a city or address
-and the list re-sorts by the ParkFind sites nearest to it. Your location stays in the page: distances and
-"am I inside this site?" are worked out there and never sent. Sign in sits top right here too. Tap a live site
-and the map flies there and opens its campus view; **All sites** brings you back to the whole network.
+### Tests
 
-**Demo campuses.** The front door also lists five demo campuses (Austin, Boulder, Atlanta, Pittsburgh,
-Seattle). Each is Stetson's layout moved to that city's centre and runs on Stetson's simulated day, so a demo
-can show ParkFind working anywhere. They are labelled "Demo" everywhere and are not real sites. Rebuild them
-with `python tools/demo_sites.py`.
+```
+python tests/test_stale.py
+python tests/test_contention.py
+python tests/test_sites.py
+python tests/test_accounts.py
+python tests/test_server_smoke.py
+python tests/score_day.py --run out/try
+```
 
-**Map styles:** the layers button (above ◎, and bottom right on the front door) switches between Map,
-Satellite and Terrain (English labels everywhere, Esri tiles, fine for demos; a licensed or open provider
-replaces them before a public launch) and OpenStreetMap (local-language names). Zoom out to the whole world.
+Each test prints `ALL PASS`. `score_day.py` grades a played day against the truth, one row per lot, and exits 1 if
+any lot named a spot that was really taken more than 5% of the time (without `--run` it checks `out/latest`).
 
-**On the map:** ◎ (above + / −) or a tap on your blue dot brings the map back to you; during a demo drive it
-follows the car. Start a demo drive from a claimed spot with "Drive there (demo)" (needs `run.py`, which
-starts the server with `--demo`).
+### Real camera lots (optional)
 
-**Sign in** (top right) is optional: create an account with an email and a password of 8+ characters,
-and ParkFind remembers your name and permit. Passwords are stored only as salted hashes
-(PBKDF2-SHA256) in `out/accounts/accounts.json`, which is never committed. Everything works signed out.
+Three lots can run on real photos from the PKLot dataset (a photo every 5 minutes, every space labelled by
+people): Sage · Lot 33, Flagler · Lot 25 and Michigan Ave · Lot 42. Download PKLot into `data/`, install
+`numpy` and `Pillow`, then `python pklot_cameras.py` and `python run.py`. Without the photos, every lot is simulated.
 
-Click a P pin to open that lot: it leads with the best spot for your car and how old that
-sighting is; stalls show free, taken, held or unknown, and lots that only count cars (an hourly
-count, a gate) show their counts row by row with their age. Press **Claim this spot** and nobody
-else is sent there; if no car reaches it in time (about your drive time, see below; slower cameras add
-their 5 or 15 minutes), it is released and you are told. Search takes buildings, lots or spots: `CUB`, `Lot 41`, `Sage B-04`.
+`vision.py` learns each stall's empty look on other days, reads the replayed day, and grades itself against the
+people's labels. Two gates decide what a driver is promised: stall by stall (a stall the camera misreads reports
+rows only), and camera-wide on an unseen day (the one spot guidance names must really be free at least 19 times in
+20). Sage names 24 of 32 stalls (named spot taken 1.1%), Flagler 19 of 20 (0.0%); Michigan Ave fails (17.2%), so
+it reports rows and counts. Each camera's days are kept apart: tuning, validation (`vision.py --validate`),
+replayed, and exam (`vision.py --exam`, graded once per final model).
 
-Your spot lives in a card at the top of the right column, under "Live · updated": held until
-when, what the camera last saw, and the buttons. A spot is held about as long as your drive to it
-takes (4 to 15 minutes; the page sends only the minutes, never where you are). If you are visibly closer by
-road near the end of the hold, it is extended once, by 2 to 5 minutes. Suggestions prefer a lot
-that will still have room when you arrive: a lot with fewer free spots than it typically loses
-during your drive (about one per 10 minutes) is marked "may be gone". `python tests/score_day.py`
-also grades the arrival guess against a trend line, so we notice the day a trend starts to win. When the camera sees a car in your spot, your
-location (used in the page only) decides whose it was: at the lot (about 60 m) you are parked;
-far away (120 m or more) someone else took it, and after 5 seconds with "That was me" on screen
-we hold the best spot left (same lot first) and update the route; in between, or without
-location, it asks "Was that you?" (Yes, I parked / No, not me). "I've
-parked" is checked against the camera, which wins; on slow-sensor lots your word counts until the
-sensor checks. Once you are parked the route leaves the map. In the demo (run.py), a held spot offers "Drive there (demo)": your dot drives the route at
-campus speed (20 km/h, times the replay speed), and at a camera lot the camera sees your car, so
-the claim, "Was that you?" and parking all run on the product's own logic; at a slow lot you tap
-"I've parked". Recorded cars still play: if one takes your spot on the way, you are moved to the
-next spot and drive on. Two features are built but switched off until a campus needs them
-(add `?features=findMyCar,permits` to the page address to try them): Find my car routes a parked
-driver back to their spot, and Parking as (permit) fades lots your permit can't use and keeps them
-out of suggestions and claims (the server refuses them too); later, gate cameras can set the permit. In lots no live camera fully
-watches, "Here now? Help other drivers" lets you report roughly how many spots a row has free
-(counted for 10 minutes, never a promised spot).
+Drivers' confirmations become camera labels ("I've parked" agreed by the camera, "No, not me", "I've left"):
+`python labels.py collect` turns them into labelled photos and `vision.py --with-labels` learns from them. Each
+camera also has a health check: when drivers contradict it often enough, the lot shows a warning.
 
-With your permission the page uses your location: a blue dot shows where you are, routes start
-from you, and the nearest lot with room opens by itself once. Off campus or refused, everything
-starts at the Main Gate instead. Location never leaves the page. Browsers only share location
-over HTTPS or on localhost, so a phone reaching the page through a laptop gets the Main Gate.
+---
 
-The "You are here" close-up is a small navigation view on OpenStreetMap's street map (free, no
-key): street level by default (+/- for about 160 / 290 / 510 m across), you just below the middle so more
-road ahead shows, the next turn in a banner ("400 m · Turn left onto N Amelia Ave"), a P pin for the
-lot (or an edge arrow with its distance), a scale bar, and the nearest landmark outlined and named
-with its distance and direction. It turns: the round buttons turn it, the needle shows north (tap
-it for north-up), and on a phone the extra button turns it with your compass.
-The page asks OpenStreetMap for one fixed set of campus tiles, the same for everyone, and draws
-your dot and route on top: the tile server sees that someone opened Stetson's map (and the
-visitor's IP address, as with any web request), never where you are. If the tiles cannot load,
-our own drawing shows instead.
+## Where things live
 
-Three lots run on real photos. PKLot's cameras (real lots, a photo every 5 minutes, every space
-labelled by people) play one weekday each on the Stetson map: Sage · Lot 33, Flagler · Lot 25 and
-Michigan Ave · Lot 42. `vision.py` learns each stall's empty look on other days, reads the replayed
-day, and grades itself against the people's labels. Two gates decide what a driver is promised.
-Stall by stall, on the tuning days: a stall the camera misreads (Sage's far row D) reports rows only.
-Camera-wide, on the unseen day: the one spot guidance would name must be really free at least 19
-times in 20. Sage names 24 of 32 stalls (named spot taken 1.1%), Flagler 19 of 20 (0.0%); Michigan
-Ave fails (17.2%), so it reports rows and counts. `python tests/score_day.py` checks the whole day.
+```
+run.py            one command: data, both servers, browser, live board
+sim.py            the simulated campus and its sensors (writes the event feed)
+campus.json       the nine Stetson lots (200 stalls), each tied to a real lot (official_lot, permits)
+parkfind/         the program: event.py (the update format), clock.py, lastseen.py (what every stall
+                  last looked like), guidance.py (where to send a driver), claims.py (who holds which
+                  spot), forecast.py, reports.py, confirmations.py, accounts.py, registry.py (sites),
+                  demo.py, server.py (serves it all on port 8765)
+WebPage           the map page: one Java 17 file, served at http://localhost:8085
+sites/            one folder per ParkFind site (Stetson, the demo campuses, stand-ins)
+vision.py         reads camera photos into stall states and grades itself
+cameras/          camera calibrations for the photo lots
+labels.py         driver confirmations into camera labels
+tools/            demo_sites.py (rebuild the demo campuses), geo_export.py
+tests/            the tests above, plus score_day.py
+BRIDGES.md, handoff/   how the team splits and hands off work
+```
 
-On a phone: `python run.py --phone` also serves the page over HTTPS at the laptop's Wi-Fi address
-(printed at start, e.g. https://192.168.1.23:8443) with a certificate it makes once with Java's keytool.
-Phones give location and the compass only to HTTPS pages. The phone warns once that the connection
-isn't private (our own demo certificate): accept it. Windows may ask to let Java on private networks:
-allow it. On a phone the trip card sits above the map, the close-up under it, buttons are thumb-sized,
-and the screen stays on while a route runs (where the phone allows).
+Generated and private files stay out of git: `out/` (runs, logs, accounts), `data/` (PKLot photos), `models/`.
 
-Each camera has a health check: over its last 50 confirmations, how often drivers contradicted it
-("There's a car in it" where it said free, or "I've parked" it never saw). With 10 or more
-confirmations, 2 or more against, and a rate of 10% (or twice its graded error, if higher), the lot
-shows a warning in the lot list and window, and on the run.py board.
+---
 
-Drivers' confirmations become camera labels: "I've parked" agreed by the camera, "No, not me" and
-"I've left" are logged (real camera readings only, never the demo car) and `python labels.py collect`
-turns them into labelled photos; `python vision.py --camera cameras/west1.json --with-labels
-out/labels/west1.json` learns from them. `python labels.py simulate --p 0.3` makes a synthetic set for
-experiments. One day of confirmations changes nothing measurable (see handoff/BD.md, BD-24).
+## Privacy
 
-Each camera's days are kept apart: tuning (learn), validation (choose the model: `vision.py --validate`),
-replayed (what drivers see, and the gate), exam (graded once per final model: `vision.py --exam`).
-With the PKLot download in `data/`, `python pklot_cameras.py` then `python run.py` uses the photos;
-without it, every lot is simulated.
+- **Your location stays in your browser.** Distances, "am I inside this site?", and "is that car mine?" are
+  worked out in the page. The ParkFind data server learns actions (claim, release, parked), never coordinates;
+  the one number it gets is the hold length in whole minutes.
+- **Road directions are the exception.** To draw a route, the page server asks OSRM (a public routing service)
+  for the road path from your start, rounded to about 10 m, to the lot. Address search and "what's here?" go
+  to OpenStreetMap's Nominatim the same way.
+- **Map tiles** come from Esri or OpenStreetMap, like any web map: the tile server sees which area is on screen
+  and your IP address. The Esri layers are for development and demos; a licensed or open provider replaces them
+  before a public launch.
+- **Accounts:** passwords are stored only as salted hashes (PBKDF2-SHA256) in `out/accounts/accounts.json`,
+  which is never committed. After five wrong passwords, that email is refused for ten minutes.
+- **Cameras:** prefer edge inference and occupancy events over stored video. Do not invent legal authority to
+  scrape, tap cameras, or reserve stalls we do not control.
 
-The lots sit on real Stetson lots and every building carries its official name, from Stetson's
-DeLand campus map (edition of 7 Aug 2026, stetson.edu/maps).
+The lots sit on real Stetson lots and every building carries its official name, from Stetson's DeLand campus map
+(edition of 7 Aug 2026, stetson.edu/maps).
 
 ---
 
@@ -266,6 +261,8 @@ adapters (sim | vision | sensors | gates | APIs | scrapes | reports)
 ```
 
 Adapters are swappable. The product is the event + the guidance rule, not a particular camera brand.
+
+This is the target. Today the store and holds live in the data server's memory (Python standard library, no database), and the adapters are the simulator and `vision.py`.
 
 ### One parking update (an occupancy event)
 
@@ -346,24 +343,6 @@ Observability: store the raw feed log (`timestamp`, `source`, payload age). A tw
 
 ---
 
-## Repository layout (target)
-
-Nothing below is required to exist on day one. Simulator MVP comes before cameras.
-
-```
-sim/           Fake lot that emits canonical occupancy events
-               at continuous, 5-min, 15-min, and hourly cadences
-adapters/      One folder per source; each writes the same event
-api/           Guidance, holds, reports, lot layout
-store/         Schema for facility / lot / level / zone / stall
-web/           Occupancy map + last-seen clock
-app/           Thin driver client (after the map works)
-vision/        Stall polygons + detection + overlap + smoothing
-docs/          Decisions, freshness rules, pilot checklist
-```
-
----
-
 ## Current phase
 
 ```
@@ -371,7 +350,7 @@ Discovery → Spec → Simulator MVP → One real sensor adapter
          → Thin driver app → One-lot pilot → Multi-lot
 ```
 
-**Now:** Simulator MVP. The simulator writes the event feed; the reader that ages it is landing next.
+**Now:** Simulator MVP done, with real-photo camera lots, a multi-site front door and a demo drive. Next: one real camera on one real lot.
 
 ---
 
@@ -412,15 +391,9 @@ this repository; each person downloads them into `data/` (ignored by git).
 
 ---
 
-## Privacy and access
-
-Prefer edge inference and occupancy events over stored video. Do not invent legal authority to scrape, tap cameras, or reserve stalls we do not control. ADA / EV constraints are first-class.
-
----
-
 ## Status
 
-Private founding spec. No public demo yet. The simulator runs; see Run it.
+Private founding spec with a working demo (see Quick start). Not a public service yet.
 
 Inspired in README shape by [thebkht/smart-parking-system](https://github.com/thebkht/smart-parking-system). Product question is ParkFind’s, not theirs.
 

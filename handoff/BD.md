@@ -630,3 +630,13 @@ Only BD writes here. Newest entry at the bottom. Format: see BRIDGES.md.
   - time, distance and the buttons (◎ re-centre, + zoom, 🔊/🔇 voice, End in red) moved to a slim dark bar at the
     bottom centre; the card hiding (end of navigation) hides the bar too. Phones: card just under the header.
   - same buttons and handlers as before (navRelayout only re-arranges what renderNavBanner draws).
+2026-12-11 · ready for review
+  - README rewritten for a newcomer: requirements, clone + `python run.py`, options, a tour of the demo, running the
+    pieces by hand, tests, optional photo lots, where things live, and a privacy section that says plainly what
+    leaves the page (OSRM route start rounded to ~10 m, Nominatim searches, map tiles); the data server never gets
+    coordinates. Old "target layout" section replaced by the real one.
+  - run.py: refuses Java older than 17 up front (it used to fail inside out/logs); a kill or closed terminal on
+    Mac/Linux now stops both servers like Ctrl+C, so the next start doesn't find the ports taken.
+  - front door: a merged pin only says "Stetson area" when its sites are within ~200 km; otherwise "Stetson + 5 more".
+  - checked from a fresh clone (no data/, no out/): sim.py, all five tests, score_day PASS, run.py up in ~30 s, front
+    door, enter campus, claim, demo drive to "You're parked", sign-up, rail, tagline, nav card/bar, no page errors.

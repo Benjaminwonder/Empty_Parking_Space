@@ -26,7 +26,9 @@ import bisect
 import heapq
 import json
 import os
+import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -44,6 +46,19 @@ LOGS = HERE / "out" / "logs"
 SERVER_PORT, PAGE_PORT = 8765, 8085
 VIEW_URL = f"http://localhost:{SERVER_PORT}/view"
 PAGE_URL = f"http://localhost:{PAGE_PORT}"
+
+
+def java_major() -> int:
+    """why: Java 11 and older fail on `--source 17` with a compiler error buried in out/logs; say it up front.
+    boundary: runs `java -version` once; never starts the page.
+    ugly: an unreadable version string returns 99, so an odd JDK is let through rather than blocked.
+    """
+    out = subprocess.run(["java", "-version"], capture_output=True, text=True).stderr
+    m = re.search(r'version "(\d+)(?:\.(\d+))?', out)
+    if not m:
+        return 99
+    major = int(m.group(1))
+    return int(m.group(2) or 0) if major == 1 else major   # "1.8.0" is Java 8
 
 
 def port_busy(port: int) -> bool:
@@ -333,6 +348,9 @@ def main() -> None:
 
     if shutil.which("java") is None:
         raise SystemExit("Java was not found. The page needs Java 17 or newer (java --version).")
+    if java_major() < 17:
+        raise SystemExit(f"This Java is version {java_major()}; the page needs 17 or newer. Install a newer JDK "
+                         "(e.g. from adoptium.net) and make sure `java --version` shows it.")
     busy = [port for port in (SERVER_PORT, PAGE_PORT) if port_busy(port)]
     if busy:
         raise SystemExit(f"Port(s) {busy} are already in use: an earlier ParkFind is probably still running. "
@@ -351,6 +369,13 @@ def main() -> None:
     if args.phone and phone_ip is None:
         raise SystemExit("--phone: this computer has no network address a phone could reach. Join the Wi-Fi first.")
     stack = Stack(args.speed, phone_certificate(phone_ip) if args.phone else None)
+    # A plain kill (or a closed terminal on Mac/Linux) skips the finally below and leaves both servers
+    # holding their ports, so the next run.py refuses to start. Turn those signals into Ctrl+C.
+    def stop_like_ctrl_c(signum, frame):
+        raise KeyboardInterrupt
+    for sig in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, sig):
+            signal.signal(getattr(signal, sig), stop_like_ctrl_c)
     try:
         print("Starting the data server ...", end=" ", flush=True)
         stack.start_server()
